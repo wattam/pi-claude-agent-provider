@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, realpath, rm, symlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, realpath, rm, symlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,10 +29,10 @@ async function resolveHostNodeModules() {
     return join(releasesDir, version, "node_modules");
 }
 
-/** A link this script created earlier points into the agent's releases directory. */
+/** Read the link itself so this also works after Pi removes its target release. */
 async function isStaleHostLink(local) {
-    const target = await realpath(local).catch(() => undefined);
-    return target !== undefined && target.startsWith(releasesDir + "/");
+    const target = resolve(dirname(local), await readlink(local));
+    return target.startsWith(releasesDir + "/");
 }
 
 export async function linkHostPeers() {

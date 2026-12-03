@@ -5,7 +5,7 @@ Registers the Pi provider `claude-agent` (display name `Claude Agent`, API id `c
 ## Requirements
 
 - Linux. The provider does not register on other operating systems. macOS support is unverified.
-- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Verified against Pi 1.6.1, Claude Code 2.1.332, and Agent SDK 0.3.332.
+- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Validated with Pi 1.8.0, Claude Code 2.1.335, and Agent SDK 0.3.335 using automated tests and CLI initialization without an inference prompt.
 - Claude Code logged in with the Claude subscription login: `claude auth login`.
 - Node.js 22.19.0 or later.
 
@@ -82,4 +82,4 @@ npm test
 
 For a checkout outside the managed Pi extensions directory, set `PI_HOST_NODE_MODULES` to your Pi release's `node_modules` directory before linking. Refresh the links after updating Pi.
 
-The repository's `.npmrc` skips the SDK's optional binaries and Pi's host peer dependencies during development installs.
+The repository's `.npmrc` skips optional dependencies, including the SDK's bundled Claude Code binary, and leaves Pi's host peers to `link:host`. Development uses TypeScript 6 because TypeScript 7 needs an optional native compiler binary.

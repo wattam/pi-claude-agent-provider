@@ -26,7 +26,7 @@
         ]
     },
     "dependencies": {
-        "@anthropic-ai/claude-agent-sdk": "0.3.332",
+        "@anthropic-ai/claude-agent-sdk": "0.3.335",
         "@modelcontextprotocol/sdk": "1.32.2",
         "zod": "4.6.7"
     },
@@ -37,9 +37,9 @@
         "typebox": "*"
     },
     "devDependencies": {
-        "@anthropic-ai/sdk": "1.14.0",
-        "@types/node": "22.19.21",
-        "typescript": "5.8.2"
+        "@anthropic-ai/sdk": "1.16.0",
+        "@types/node": "22.20.7",
+        "typescript": "6.0.3"
     },
     "scripts": {
         "link:host": "node scripts/link-host.mjs",
