@@ -1,6 +1,6 @@
 # Third-party notices
 
-Original code is licensed under 0BSD. Code adapted from OpenCode remains under MIT. Pi peers are host-provided and are not bundled.
+Original code and code adapted from OpenCode are licensed under MIT. Pi peers are host-provided and are not bundled.
 
 ## OpenCode source
 

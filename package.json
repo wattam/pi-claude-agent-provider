@@ -4,7 +4,7 @@
     "description": "Use Claude Code as a model provider for Pi.",
     "type": "module",
     "main": "./index.ts",
-    "license": "0BSD AND MIT",
+    "license": "MIT",
     "repository": {
         "type": "git",
         "url": "git+https://github.com/Wattam/pi-claude-agent-provider.git"
