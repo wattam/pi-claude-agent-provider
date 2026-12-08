@@ -18,27 +18,48 @@ function record(overrides: Partial<ContinuationRecord> = {}): ContinuationRecord
 test("a session without continuation state has no record", () => {
     const sessionManager = SessionManager.inMemory("/work/project");
     sessionManager.appendCustomEntry("other-extension", { revision: 9 });
-    assert.deepEqual(readRecord(sessionManager), { record: undefined, invalid: false, latestRevision: 0 });
+    const { record, entryId, latestEntryId, invalid, latestRevision } = readRecord(sessionManager);
+    assert.equal(record, undefined);
+    assert.equal(entryId, undefined);
+    assert.equal(latestEntryId, undefined);
+    assert.equal(invalid, false);
+    assert.equal(latestRevision, 0);
 });
 
-test("the last branch record is current and the latest revision spans the same Claude session", () => {
-    const sessionManager = SessionManager.inMemory("/work/project");
-    sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ revision: 1 }));
-    sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ revision: 5, claudeSessionId: "unrelated" }));
-    sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ revision: 2, seen: { count: 0, hash: "" } }));
-    assert.deepEqual(readRecord(sessionManager), {
-        record: record({ revision: 2, seen: { count: 0, hash: "" } }), invalid: false, latestRevision: 2,
-    });
+test("the latest record uses Pi lineage across native IDs and breaks revision ties by append order", () => {
+    const manager = SessionManager.inMemory("/work/project");
+    const piSessionId = manager.getSessionId();
+    const anchor = manager.appendMessage({ role: "user", content: "question", timestamp: 1 });
+    const old = record({ piSessionId, requestLeafId: anchor });
+    const oldId = manager.appendCustomEntry(STATE_ENTRY_TYPE, old);
+    manager.branch(anchor);
+    const latest = manager.appendCustomEntry(STATE_ENTRY_TYPE, record({ piSessionId, claudeSessionId: "replayed" }));
+    manager.appendCustomEntry(STATE_ENTRY_TYPE, record({ piSessionId: "foreign", revision: 20 }));
+    manager.branch(oldId);
+    const state = readRecord(manager);
+    assert.deepEqual(state.record, old);
+    assert.equal(state.entryId, oldId);
+    assert.equal(state.latestEntryId, latest);
+    assert.equal(state.latestRevision, 1);
+    manager.branch(anchor);
+    const beforeRecord = readRecord(manager);
+    assert.equal(beforeRecord.record, undefined);
+    assert.equal(beforeRecord.entryId, undefined);
+    assert.equal(beforeRecord.latestEntryId, latest);
 });
 
 test("navigating back to an earlier branch exposes a revision older than the latest", () => {
     const sessionManager = SessionManager.inMemory("/work/project");
-    const first = sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ revision: 1 }));
-    sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ revision: 2 }));
+    const piSessionId = sessionManager.getSessionId();
+    const first = sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ piSessionId, revision: 1 }));
+    const latest = sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ piSessionId, revision: 2, claudeSessionId: "replayed" }));
+    sessionManager.branch(first);
+    sessionManager.appendCustomEntry(STATE_ENTRY_TYPE, record({ piSessionId, revision: 1 }));
     sessionManager.branch(first);
     const state = readRecord(sessionManager);
     assert.equal(state.record?.revision, 1);
     assert.equal(state.latestRevision, 2);
+    assert.equal(state.latestEntryId, latest);
 });
 
 test("malformed continuation state is reported as invalid", () => {
@@ -49,6 +70,8 @@ test("malformed continuation state is reported as invalid", () => {
         { ...record(), seen: { count: 1.5, hash: HASH } },
         { ...record(), good: { count: 1, hash: "not-a-hash" } },
         { ...record(), failed: "no" },
+        { ...record(), requestLeafId: "" },
+        { ...record(), requestLeafId: 42 },
         "text",
     ];
     for (const data of malformed) {

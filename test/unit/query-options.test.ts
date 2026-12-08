@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { McpSdkServerConfigWithInstance, Options } from "@anthropic-ai/claude-agent-sdk";
 import { ChildLauncher } from "../../src/io.js";
-import { baseOptions, sessionOptions } from "../../src/query-options.js";
+import { baseOptions, sessionOptions, summaryOptions } from "../../src/query-options.js";
 import { EXECUTABLE, FakeClaude } from "../fixtures/fake-claude.js";
 
 const fake = new FakeClaude();
@@ -54,4 +54,34 @@ test("session options register only the private Pi tool server and the requested
     assert.equal(options.resume, "claude-session");
     assert.equal(options.resumeSessionAt, "assistant-uuid");
     assert.equal(options.sessionId, undefined);
+});
+
+test("summary options isolate one non-persisted turn with the selected model and no tools", () => {
+    const options = summaryOptions({
+        base: baseOptions(EXECUTABLE, env, launch), cwd: "/work/project", model: "opus", effort: "high",
+        thinking: "adaptive", systemPrompt: "Pi summary system prompt",
+    });
+    assert.equal(options.pathToClaudeCodeExecutable, EXECUTABLE);
+    assert.deepEqual(options.env, env);
+    assert.equal(options.spawnClaudeCodeProcess, launch);
+    assert.equal(options.cwd, "/work/project");
+    assert.equal(options.model, "opus");
+    assert.equal(options.effort, "high");
+    assert.deepEqual(options.thinking, { type: "adaptive", display: "summarized" });
+    assert.deepEqual(options.systemPrompt, { type: "custom", prompt: "Pi summary system prompt", snapshot: false });
+    assert.equal(options.includePartialMessages, true);
+    assert.equal(options.persistSession, false);
+    assert.equal(options.maxTurns, 1);
+    assert.equal(options.promptSuggestions, false);
+    assert.equal(options.agentProgressSummaries, false);
+    assert.deepEqual(options.tools, []);
+    assert.deepEqual(options.allowedTools, []);
+    assert.deepEqual(options.mcpServers, {});
+    assert.deepEqual(options.settingSources, []);
+    assert.deepEqual(options.settings, { disableAllHooks: true });
+    assert.equal(options.strictMcpConfig, true);
+    assert.deepEqual(options.skills, []);
+    assert.equal(options.permissionMode, "dontAsk");
+    assert.equal(options.verbatimPrompts, true);
+    for (const key of ["hooks", "sessionId", "resume", "resumeSessionAt", "forkSession"]) assert.equal(key in options, false, key);
 });

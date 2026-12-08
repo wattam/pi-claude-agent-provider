@@ -13,6 +13,8 @@ export interface ContinuationRecord {
     piSessionId: string;
     revision: number;
     claudeSessionId: string;
+    /** Pi branch leaf at request preparation, before any asynchronous work. */
+    requestLeafId?: string;
     /** SHA-256 digest from readLoginIdentity. */
     accountKey: string;
     /** Conversation prefix the native session has received. */
@@ -40,6 +42,7 @@ function isRecord(value: unknown): value is ContinuationRecord {
         && typeof value.piSessionId === "string"
         && isCount(value.revision)
         && typeof value.claudeSessionId === "string"
+        && (!("requestLeafId" in value) || (typeof value.requestLeafId === "string" && value.requestLeafId.length > 0))
         && typeof value.accountKey === "string"
         && isCheckpoint(value.seen)
         && isCheckpoint(value.good)
@@ -47,26 +50,25 @@ function isRecord(value: unknown): value is ContinuationRecord {
         && typeof value.failed === "boolean";
 }
 
-function stateEntries(entries: ReturnType<SessionManager["getEntries"]>): { data?: unknown }[] {
+function stateEntries(entries: ReturnType<SessionManager["getEntries"]>): { id: string; data?: unknown }[] {
     return entries.flatMap(entry => entry.type === "custom" && entry.customType === STATE_ENTRY_TYPE ? [entry] : []);
 }
 
-/**
- * The current branch's continuation record. `latestRevision` spans every branch of the same Claude session, so
- * navigating back to an older branch exposes a stale revision.
- */
+/** Find the current and latest checkpoints in the Pi session's lineage, across native sessions and branches. */
 export function readRecord(
     sessionManager: SessionManager,
-): { record?: ContinuationRecord; invalid: boolean; latestRevision: number } {
+): { record?: ContinuationRecord; entryId?: string; latestEntryId?: string; invalid: boolean; latestRevision: number } {
     const current = stateEntries(sessionManager.getBranch()).at(-1);
-    if (!current) return { record: undefined, invalid: false, latestRevision: 0 };
-    const data = current.data;
-    if (!isRecord(data)) return { record: undefined, invalid: true, latestRevision: 0 };
-    let latestRevision = data.revision;
-    for (const { data: other } of stateEntries(sessionManager.getEntries())) {
-        if (isRecord(other) && other.claudeSessionId === data.claudeSessionId) {
-            latestRevision = Math.max(latestRevision, other.revision);
+    const record = current && isRecord(current.data) ? current.data : undefined;
+    const invalid = current !== undefined && record === undefined;
+    const piSessionId = record?.piSessionId ?? sessionManager.getSessionId();
+    let latestRevision = 0;
+    let latestEntryId: string | undefined;
+    for (const { id, data } of stateEntries(sessionManager.getEntries())) {
+        if (isRecord(data) && data.piSessionId === piSessionId && data.revision >= latestRevision) {
+            latestRevision = data.revision;
+            latestEntryId = id;
         }
     }
-    return { record: data, invalid: false, latestRevision };
+    return { record, entryId: current?.id, latestEntryId, invalid, latestRevision };
 }

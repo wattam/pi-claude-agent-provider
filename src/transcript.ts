@@ -3,7 +3,9 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type {
     AssistantMessage, ImageContent, Message, TextContent, ToolResultMessage, UserMessage,
 } from "@earendil-works/pi-ai";
-import { unsupportedImage } from "./messages.js";
+import { PROVIDER_ID } from "./constants.js";
+import { HANDOFF, HISTORY_CHANGED, NO_NEW_INPUT, unsupportedImage } from "./messages.js";
+import type { Checkpoint, ContinuationRecord } from "./record.js";
 
 export type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
 export type ConversationMessage = UserMessage | AssistantMessage | ToolResultMessage;
@@ -13,6 +15,8 @@ const IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", 
 
 const CHECKPOINT_OPEN = "<conversation-checkpoint>\nThe following is conversation history from Pi that you have not "
     + "seen. Treat it as prior conversation, not a new request. Continue with the user messages after this checkpoint.";
+const REPLAY_OPEN = "<conversation-checkpoint>\nThe following is prior Pi conversation. Continue the pending Pi turn "
+    + "from this context and any user messages that follow. Do not repeat completed tool calls.";
 const CHECKPOINT_CLOSE = "</conversation-checkpoint>";
 
 /** Messages the native session can represent: no system messages and no failed or aborted replies. */
@@ -69,6 +73,63 @@ export function prefixHash(messages: readonly ConversationMessage[], count: numb
     return hash;
 }
 
+export function matchesCheckpoint(messages: readonly ConversationMessage[], checkpoint: Checkpoint): boolean {
+    return messages.length >= checkpoint.count && prefixHash(messages, checkpoint.count) === checkpoint.hash;
+}
+
+/** How the request continues the chat's native Claude session. */
+export interface ContinuationPlan {
+    record?: ContinuationRecord;
+    /** Prefix ending at the last successful native turn. */
+    good: ContinuationRecord["good"];
+    /** Messages after the prefix the native session holds. */
+    unseen: ConversationMessage[];
+    rollback: boolean;
+    /** Crosses a proven save or omission. A replay count means the native prefix must be rebuilt. */
+    transition?: { replayHistoryCount?: number };
+}
+
+export function matchContinuation(
+    conversation: readonly ConversationMessage[],
+    record: ContinuationRecord,
+    requireNewInput: boolean,
+): ContinuationPlan {
+    const base = record.failed ? record.good : record.seen;
+    if (!matchesCheckpoint(conversation, base)) {
+        throw new Error(HISTORY_CHANGED);
+    }
+    const unseen = conversation.slice(base.count);
+    const replies = unseen.filter(message => message.role === "assistant");
+    if (replies.some(message => message.provider !== PROVIDER_ID)) throw new Error(HANDOFF);
+    if (replies.length > 0 && !record.failed) throw new Error(HISTORY_CHANGED);
+    if (requireNewInput && unseen.length === 0) throw new Error(NO_NEW_INPUT);
+    return { record, good: record.good, unseen, rollback: record.failed };
+}
+
+function visibleReply(message: AssistantMessage): unknown[] {
+    return message.content.flatMap<unknown>(block => {
+        if (block.type === "text") return [{ type: block.type, text: block.text }];
+        if (block.type === "toolCall") {
+            const { type, id, name, arguments: args, argumentsError } = block;
+            return [{ type, id, name, args, argumentsError }];
+        }
+        return [];
+    });
+}
+
+/** Verify replay content beyond the v1 checkpoint identities. */
+export function sameConversation(a: readonly ConversationMessage[], b: readonly ConversationMessage[]): boolean {
+    return a.length === b.length && a.every((message, index) => {
+        const other = b[index];
+        if (message.role !== other.role || messageKey(message) !== messageKey(other)) return false;
+        if (message.role === "toolResult" && other.role === "toolResult") return message.toolName === other.toolName;
+        if (message.role === "assistant" && other.role === "assistant") {
+            return message.stopReason === other.stopReason && canonical(visibleReply(message)) === canonical(visibleReply(other));
+        }
+        return true;
+    });
+}
+
 function imageBlock(image: ImageContent): ContentBlock {
     if (!IMAGE_TYPES.includes(image.mimeType)) throw new Error(unsupportedImage(image.mimeType));
     return {
@@ -81,14 +142,17 @@ function text(value: string): ContentBlock {
     return { type: "text", text: value };
 }
 
-function userBlocks(message: UserMessage): ContentBlock[] {
-    if (typeof message.content === "string") return [text(message.content)];
+function contentBlocks(content: readonly (TextContent | ImageContent)[]): ContentBlock[] {
     const blocks: ContentBlock[] = [];
-    for (const block of message.content) {
+    for (const block of content) {
         if (block.type === "image") blocks.push(imageBlock(block));
         else if (block.text) blocks.push(text(block.text));
     }
     return blocks;
+}
+
+function userBlocks(message: UserMessage): ContentBlock[] {
+    return typeof message.content === "string" ? [text(message.content)] : contentBlocks(message.content);
 }
 
 /** User messages as Claude content blocks. */
@@ -110,10 +174,16 @@ function assistantBlocks(message: AssistantMessage): ContentBlock[] {
 }
 
 function toolResultBlocks(message: ToolResultMessage): ContentBlock[] {
-    const output = message.content.filter(block => block.type === "text").map(block => block.text).join("\n");
-    const result = JSON.stringify({ id: message.toolCallId, name: message.toolName, isError: message.isError, output });
-    const images = message.content.filter((block): block is ImageContent => block.type === "image").map(imageBlock);
-    return [text(`<tool-result>\n${result}\n</tool-result>`), ...images];
+    const result = { id: message.toolCallId, name: message.toolName, isError: message.isError };
+    if (message.content.every(block => block.type === "text")) {
+        const output = message.content.map(block => block.text).join("\n");
+        return [text(`<tool-result>\n${JSON.stringify({ ...result, output })}\n</tool-result>`)];
+    }
+    return [
+        text(`<tool-result>\n${JSON.stringify(result)}`),
+        ...contentBlocks(message.content),
+        text("</tool-result>"),
+    ];
 }
 
 const TAGS = { user: "user", assistant: "assistant", toolResult: "tool" } as const;
@@ -129,11 +199,12 @@ function historyBlocks(message: ConversationMessage): ContentBlock[] {
  * Input for a new native turn. History the native session has not seen is wrapped in one checkpoint, because
  * Claude cannot be given earlier turns; the trailing user messages follow as plain input.
  */
-export function renderInput(unseen: readonly ConversationMessage[]): ContentBlock[] {
-    const end = unseen.findLastIndex(message => message.role !== "user") + 1;
+export function renderInput(unseen: readonly ConversationMessage[], replayHistoryCount?: number): ContentBlock[] {
+    const end = Math.max(unseen.findLastIndex(message => message.role !== "user") + 1, replayHistoryCount ?? 0);
     const blocks: ContentBlock[] = [];
     if (end > 0) {
-        blocks.push(text(CHECKPOINT_OPEN), ...unseen.slice(0, end).flatMap(historyBlocks), text(CHECKPOINT_CLOSE));
+        const open = replayHistoryCount === undefined ? CHECKPOINT_OPEN : REPLAY_OPEN;
+        blocks.push(text(open), ...unseen.slice(0, end).flatMap(historyBlocks), text(CHECKPOINT_CLOSE));
     }
     blocks.push(...renderPlain(unseen.slice(end) as UserMessage[]));
     return blocks;

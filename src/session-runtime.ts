@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { EffortLevel, SDKMessage, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
     toToolDeclaration, type Api, type Model, type SimpleStreamOptions, type Tool, type ToolResultMessage,
@@ -8,24 +9,29 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { deadline } from "./async.js";
 import { startClaudeSession, type ClaudeSession } from "./claude-session.js";
-import { IDLE_STOP_MS, PROVIDER_ID, STARTUP_TIMEOUT_MS, TOOL_SERVER_NAME } from "./constants.js";
+import { IDLE_STOP_MS, INTERRUPT_TIMEOUT_MS, STARTUP_TIMEOUT_MS, TOOL_SERVER_NAME } from "./constants.js";
+import { hasDescendantCompaction, hasHistoryTransition, proveHistory } from "./continuation-history.js";
 import { ClaudeStreamConverter } from "./converter.js";
 import { ExtraUsageTracker, type ExtraUsageGuard } from "./extra-usage.js";
 import { ChildLauncher, childEnv, type ClaudeIO } from "./io.js";
 import { readLoginIdentity, type LoginIdentity } from "./login.js";
 import {
-    ABORTED, ACCOUNT_CHANGED, BRIDGE_FAILED, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD, INVALID_STATE,
-    NO_NEW_INPUT, NOT_INSTALLED, STARTUP_TIMEOUT, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked,
+    ABORTED, ACCOUNT_CHANGED, BRIDGE_FAILED, COMPACTION_INCOMPLETE, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD,
+    INVALID_STATE, NOT_INSTALLED, STANDALONE, STARTUP_TIMEOUT, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked,
     extraUsageStopped, extraUsageWarning, unsupportedRoute,
 } from "./messages.js";
-import { baseOptions, sessionOptions } from "./query-options.js";
+import { baseOptions, sessionOptions, summaryOptions } from "./query-options.js";
 import { readRecord, type Checkpoint, type ContinuationRecord } from "./record.js";
 import type { PiStreamWriter } from "./stream-writer.js";
+import { checkSummaryTools, readSummary } from "./summary.js";
 import { piToolName } from "./tools/names.js";
 import { createPendingTools, type PendingTools } from "./tools/pending.js";
 import { toCallToolResult } from "./tools/results.js";
 import { createToolHooks, createToolServer } from "./tools/server.js";
-import { prefixHash, renderInput, renderPlain, type ContentBlock, type ConversationMessage } from "./transcript.js";
+import {
+    matchContinuation, prefixHash, renderInput, renderPlain, sameConversation,
+    type ContentBlock, type ContinuationPlan, type ConversationMessage,
+} from "./transcript.js";
 import { errorMessage, isObject } from "./values.js";
 import { startupError, versionError } from "./version.js";
 
@@ -41,12 +47,21 @@ export interface TurnRequest {
     onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"];
 }
 
+export type SummaryRequest = Pick<TurnRequest, "model" | "effort" | "thinking" | "systemPrompt"> & {
+    prompt: UserMessage;
+    signal: AbortSignal;
+    leafId: string;
+    isCurrent(): boolean;
+};
+
 export interface RuntimeDeps {
     io: ClaudeIO;
     guard: ExtraUsageGuard;
+    lostTranscripts: Set<string>;
     piSessionId: string;
     cwd: string;
     sessionManager: ExtensionContext["sessionManager"];
+    getBlockImages(): boolean;
     writeRecord(record: ContinuationRecord): void;
     warn(message: string): void;
 }
@@ -59,30 +74,35 @@ interface TurnPayload {
     toolResults: { toolCallId: string; result: CallToolResult }[];
 }
 
-interface Live {
+interface GuardedSession {
     session: ClaudeSession;
-    pending: PendingTools;
-    launchKey: string;
     accountKey: string;
-    model: string;
-    effort?: EffortLevel;
     rateLimits: ExtraUsageTracker;
     extraUsageStop?: Promise<void>;
     onExtraUsage?: () => void;
+    stopForExtraUsage?: () => Promise<void>;
+}
+
+interface Live extends GuardedSession {
+    pending: PendingTools;
+    launchKey: string;
+    model: string;
+    effort?: EffortLevel;
     /** Pi tool-call ids of a turn parked at a Pi tool boundary. */
     waiting?: string[];
+    requestLeafId?: string | null;
 }
 
 type GoodCheckpoint = ContinuationRecord["good"];
+type RecordState = ReturnType<typeof readRecord>;
+type RequestLogin = { executable: string; env: Record<string, string>; identity: LoginIdentity };
 
-/** How the request continues the chat's native Claude session. */
-interface ContinuationPlan {
-    record?: ContinuationRecord;
-    /** Prefix ending at the last successful native turn. */
-    good: GoodCheckpoint;
-    /** Messages after the prefix the native session holds. */
-    unseen: ConversationMessage[];
-    rollback: boolean;
+interface PreparedTurn {
+    live: Live;
+    plan: ContinuationPlan;
+    login: RequestLogin;
+    state: RecordState;
+    requestLeafId: string | null;
 }
 
 const EMPTY: Checkpoint = { count: 0, hash: "" };
@@ -110,37 +130,52 @@ export class SessionRuntime {
     private queue: Promise<void> = Promise.resolve();
     private idle: ReturnType<typeof setTimeout> | undefined;
     private closed = false;
+    private readonly shutdownController = new AbortController();
     private shutdownDone: Promise<void> | undefined;
-    /** Claude session ids whose transcript lost lines; resuming one would drop part of the conversation. */
-    private readonly lostTranscripts = new Set<string>();
 
     constructor(private readonly deps: RuntimeDeps) {}
 
     run(request: TurnRequest, writer: PiStreamWriter): Promise<void> {
+        return this.runSerialized(() => this.turn(request, writer));
+    }
+
+    runSummary(request: SummaryRequest, writer: PiStreamWriter): Promise<void> {
+        return this.runSerialized(async () => {
+            try {
+                await this.summarize(request, writer);
+            } catch (error) {
+                if (request.signal.aborted) writer.fail("aborted", ABORTED);
+                else writer.fail("error", errorMessage(error));
+            }
+        });
+    }
+
+    private runSerialized(work: () => Promise<void>): Promise<void> {
         return this.exclusive(async () => {
             this.clearIdle();
             try {
-                await this.turn(request, writer);
+                await work();
             } finally {
                 if (this.live && !this.live.waiting) this.armIdle();
             }
         });
     }
 
-    /** Interrupts a parked tool turn once Pi's agent loop has ended without delivering its results. */
+    /** Retires a superseded chat or interrupts a parked turn whose results Pi did not deliver. */
     settle(): Promise<void> {
         return this.exclusive(async () => {
             if (!this.live) return;
-            await this.releaseWaiting(this.live);
-            this.armIdle();
+            await this.retireSupersededTurn();
+            if (this.live) this.armIdle();
         });
     }
 
     shutdown(): Promise<void> {
+        this.shutdownController.abort(new Error("Claude Agent session was shut down."));
         this.closed = true;
         this.clearIdle();
         this.shutdownDone ??= this.exclusive(async () => {
-            if (this.live) await this.releaseWaiting(this.live);
+            await this.retireSupersededTurn();
             await this.stopLive();
         });
         return this.shutdownDone;
@@ -167,16 +202,30 @@ export class SessionRuntime {
         this.idle.unref();
     }
 
-    private async stopLive(): Promise<void> {
+    private async stopLive(discardQueued = false): Promise<void> {
         const live = this.live;
         if (!live) return;
         this.live = undefined;
         try {
-            await live.session.stop();
+            await live.session.stop(discardQueued || this.isSuperseded(live) ? { discardQueued: true } : undefined);
         } catch {
             // The process is already closed or unresponsive; dropping it is all that is left to do.
         } finally {
             live.pending.clear();
+        }
+    }
+
+    private isSuperseded(live: Live): boolean {
+        return live.requestLeafId !== undefined && hasDescendantCompaction(this.deps.sessionManager, live.requestLeafId);
+    }
+
+    private async retireSupersededTurn(): Promise<void> {
+        const live = this.live;
+        if (!live) return;
+        if (this.isSuperseded(live)) {
+            await this.stopLive(true);
+        } else {
+            await this.releaseWaiting(live);
         }
     }
 
@@ -206,52 +255,163 @@ export class SessionRuntime {
     }
 
     /** Observes policy reports for the entire native turn, including parked tools and cleanup. */
-    private rateLimit(live: Live, info: SDKRateLimitInfo): void {
-        live.rateLimits.accept(info);
-        const extraUsage = live.rateLimits.extraUsage;
+    private rateLimit(state: GuardedSession, info: SDKRateLimitInfo, cleanup?: () => void): void {
+        state.rateLimits.accept(info);
+        const extraUsage = state.rateLimits.extraUsage;
         if (!extraUsage) return;
-        this.deps.guard.record(live.accountKey, extraUsage.resetsAt);
-        if (live.extraUsageStop) return;
+        this.deps.guard.record(state.accountKey, extraUsage.resetsAt);
+        if (state.extraUsageStop) return;
         // Stop outside the request queue: an active read or parked tool cannot gate the billing policy.
-        live.extraUsageStop = live.session.stop({ discardQueued: true })
-            .finally(() => live.pending.clear()).catch(() => undefined);
-        live.onExtraUsage?.();
+        state.extraUsageStop = (state.stopForExtraUsage?.() ?? state.session.stop({ discardQueued: true }))
+            .finally(cleanup).catch(() => undefined);
+        state.onExtraUsage?.();
         this.deps.warn(extraUsageWarning());
     }
 
     private transcriptLost(sessionId: string): void {
-        if (this.lostTranscripts.has(sessionId)) return;
-        this.lostTranscripts.add(sessionId);
+        if (this.deps.lostTranscripts.has(sessionId)) return;
+        this.deps.lostTranscripts.add(sessionId);
         this.deps.warn(TRANSCRIPT_LOST);
     }
 
     private async turn(request: TurnRequest, writer: PiStreamWriter): Promise<void> {
-        let prepared: { live: Live; plan: ContinuationPlan; identity: LoginIdentity; latestRevision: number };
+        let prepared: PreparedTurn;
         try {
             prepared = await this.prepare(request);
         } catch (error) {
             this.fail(request, writer, errorMessage(error));
             return;
         }
-        await this.exchange(request, writer, prepared.live, prepared.plan, prepared.identity, prepared.latestRevision);
+        await this.exchange(request, writer, prepared);
+    }
+
+    private async summarize(request: SummaryRequest, writer: PiStreamWriter): Promise<void> {
+        const { sessionManager, io, cwd } = this.deps;
+        const extraUsage = new AbortController();
+        const signal = AbortSignal.any([request.signal, this.shutdownController.signal, extraUsage.signal]);
+        const requireScope = (): void => {
+            signal.throwIfAborted();
+            if (this.closed || !request.isCurrent()) throw new Error(STANDALONE);
+            if (sessionManager.getLeafId() !== request.leafId) throw new Error(HISTORY_CHANGED);
+        };
+        requireScope();
+        const login = await this.readRequestLogin(signal);
+        requireScope();
+        const { executable, env, identity } = login;
+        this.requireUnblocked(identity.accountKey);
+        const proof = readRecord(sessionManager);
+        const record = this.requireRecord(proof, identity.accountKey);
+        if (!record || !proof.entryId) throw new Error(HANDOFF);
+        if (!identity.email) throw new Error(ACCOUNT_CHANGED);
+        proveHistory(sessionManager, { record, entryId: proof.entryId }, this.deps.getBlockImages());
+        await this.requireSourceTranscript(record, signal, true);
+
+        const recheck = (): void => {
+            requireScope();
+            this.requireUnblocked(identity.accountKey);
+            this.requireCurrentHistory(request.leafId, proof, identity.accountKey);
+        };
+        recheck();
+
+        let sent = false;
+        let resultSeen = false;
+        let unexpectedFrame: unknown;
+        const launcher = new ChildLauncher(io.spawn);
+        const session = await startClaudeSession(summaryOptions({
+            base: baseOptions(executable, env, launcher.launch),
+            cwd,
+            model: request.model.id,
+            effort: request.effort,
+            thinking: request.thinking,
+            systemPrompt: request.systemPrompt,
+        }), {
+            rateLimit: info => this.rateLimit(state, info),
+            transcriptLost: () => {},
+            message: message => {
+                if (!sent || resultSeen) {
+                    try {
+                        checkSummaryTools(message);
+                        if (message.type === "result" || message.type === "assistant" || message.type === "stream_event") {
+                            throw new Error(COMPACTION_INCOMPLETE);
+                        }
+                    } catch (error) {
+                        unexpectedFrame ??= error;
+                    }
+                }
+                if (message.type === "result") resultSeen = true;
+            },
+        }, launcher);
+        let stopping: Promise<void> | undefined;
+        let cleanupError: unknown;
+        const stop = () => stopping ??= deadline(session.stop(), 2 * INTERRUPT_TIMEOUT_MS, () => {
+            try {
+                launcher.kill();
+            } finally {
+                session.query.close();
+            }
+            throw new Error("Claude Agent could not stop the compaction process.");
+        }).catch(error => {
+            cleanupError = error;
+            throw error;
+        });
+        const state: GuardedSession = {
+            session,
+            accountKey: identity.accountKey,
+            rateLimits: new ExtraUsageTracker(),
+            stopForExtraUsage: () => {
+                extraUsage.abort();
+                return stop();
+            },
+        };
+        const onAbort = () => { void stop().catch(() => undefined); };
+        signal.addEventListener("abort", onAbort, { once: true });
+        if (signal.aborted) onAbort();
+        try {
+            let outcome: "stop" | "length";
+            try {
+                await this.requireSessionReady(session, identity.accountKey, signal, stop);
+                await this.requireStartupEmail(session, identity);
+                await this.requireLoginUnchanged(login, record.accountKey, signal);
+                recheck();
+                if (unexpectedFrame !== undefined) throw unexpectedFrame;
+                session.begin(renderPlain([request.prompt]), randomUUID());
+                sent = true;
+                outcome = await readSummary(session, request.model, writer, signal);
+            } finally {
+                await stop();
+            }
+            if (unexpectedFrame !== undefined) throw unexpectedFrame;
+            if (session.readerFailure !== undefined) throw session.readerFailure;
+            recheck();
+            writer.done(outcome);
+        } catch (error) {
+            const report = state.rateLimits.extraUsage;
+            if (report) {
+                const cleanup = cleanupError === undefined ? "" : ` ${errorMessage(cleanupError)}`;
+                throw new Error(extraUsageStopped(report.resetsAt, "compaction") + cleanup);
+            }
+            throw error;
+        } finally {
+            signal.removeEventListener("abort", onAbort);
+        }
     }
 
     /** Steps before any input reaches Claude: login, extra-usage block, continuation plan, process, controls. */
-    private async prepare(
-        request: TurnRequest,
-    ): Promise<{ live: Live; plan: ContinuationPlan; identity: LoginIdentity; latestRevision: number }> {
-        const { io } = this.deps;
-        const { signal } = request;
-        signal?.throwIfAborted();
-        const executable = io.which();
-        if (!executable) throw new Error(NOT_INSTALLED);
-        const env = childEnv(io.env());
-        const identity = await readLoginIdentity(io, executable, env, signal);
+    private async prepare(request: TurnRequest): Promise<PreparedTurn> {
+        const requestLeafId = this.deps.sessionManager.getLeafId();
+        const login = await this.readRequestLogin(request.signal);
+        const { identity } = login;
         if (this.live && this.live.accountKey !== identity.accountKey) await this.stopLive();
         this.requireUnblocked(identity.accountKey);
         const state = readRecord(this.deps.sessionManager);
         const plan = this.plan(request.conversation, state, identity.accountKey);
-        const live = await this.ensureLive(request, plan, executable, env, identity);
+        const recheck = plan.transition && (() => {
+            request.signal?.throwIfAborted();
+            this.requireUnblocked(identity.accountKey);
+            this.requireCurrentHistory(requestLeafId, state, identity.accountKey);
+        });
+        if (recheck && !identity.email) throw new Error(ACCOUNT_CHANGED);
+        const live = await this.ensureLive(request, plan, login, recheck);
         if (live.model !== request.model.id) {
             await live.session.setModel(request.model.id);
             live.model = request.model.id;
@@ -260,7 +420,29 @@ export class SessionRuntime {
             await live.session.setEffort(request.effort);
             live.effort = request.effort;
         }
-        return { live, plan, identity, latestRevision: state.latestRevision };
+        return { live, plan, login, state, requestLeafId };
+    }
+
+    private async readRequestLogin(signal?: AbortSignal): Promise<RequestLogin> {
+        const { io } = this.deps;
+        signal?.throwIfAborted();
+        const executable = io.which();
+        if (!executable) throw new Error(NOT_INSTALLED);
+        const env = childEnv(io.env());
+        const identity = await readLoginIdentity(io, executable, env, signal);
+        return { executable, env, identity };
+    }
+
+    private async requireLoginUnchanged(login: RequestLogin, accountKey: string, signal?: AbortSignal): Promise<void> {
+        signal?.throwIfAborted();
+        const { executable, env, identity } = login;
+        const current = await readLoginIdentity(this.deps.io, executable, env, signal);
+        if (!current.email || current.email !== identity.email || current.accountKey !== accountKey) throw new Error(ACCOUNT_CHANGED);
+    }
+
+    private async requireStartupEmail(session: ClaudeSession, identity: LoginIdentity): Promise<void> {
+        const { account: { email } } = await session.ready;
+        if (email !== undefined && email !== identity.email) throw new Error(ACCOUNT_CHANGED);
     }
 
     /** Refuses the request while the guard holds the account blocked for extra usage. */
@@ -274,52 +456,89 @@ export class SessionRuntime {
         state: ReturnType<typeof readRecord>,
         accountKey: string,
     ): ContinuationPlan {
-        const { record, invalid, latestRevision } = state;
-        if (invalid) throw new Error(INVALID_STATE);
+        const record = this.requireRecord(state, accountKey);
         if (!record) {
-            if (conversation.some(message => message.role !== "user")) throw new Error(HANDOFF);
+            if (conversation.some(message => message.role !== "user")
+                || this.deps.sessionManager.getBranch().some(entry => entry.type === "compaction")) throw new Error(HANDOFF);
             return { good: EMPTY, unseen: [...conversation], rollback: false };
         }
-        if (record.piSessionId !== this.deps.piSessionId) throw new Error(FORKED);
-        if (record.revision < latestRevision) throw new Error(HISTORY_CHANGED);
+        const manager = this.deps.sessionManager;
+        if (state.entryId && hasHistoryTransition(manager, { record, entryId: state.entryId })) {
+            const proof = proveHistory(manager, { record, entryId: state.entryId }, this.deps.getBlockImages());
+            if (!sameConversation(conversation, proof.conversation)) throw new Error(HISTORY_CHANGED);
+            const transition = { replayHistoryCount: proof.replayHistoryCount };
+            if (transition.replayHistoryCount !== undefined) {
+                return { record, good: EMPTY, unseen: proof.conversation, rollback: false, transition };
+            }
+            return { ...matchContinuation(conversation, record, true), transition };
+        }
+        return matchContinuation(conversation, record, true);
+    }
+
+    private requireRecord(state: ReturnType<typeof readRecord>, accountKey: string): ContinuationRecord | undefined {
+        const { record, invalid, entryId, latestEntryId } = state;
+        if (invalid) throw new Error(INVALID_STATE);
+        if (record && record.piSessionId !== this.deps.piSessionId) throw new Error(FORKED);
+        if (entryId !== latestEntryId) throw new Error(HISTORY_CHANGED);
+        if (!record) return undefined;
         if (record.accountKey !== accountKey) throw new Error(ACCOUNT_CHANGED);
-        if (this.lostTranscripts.has(record.claudeSessionId)) throw new Error(TRANSCRIPT_LOST);
-        const base = record.failed ? record.good : record.seen;
-        if (conversation.length < base.count || prefixHash(conversation, base.count) !== base.hash) {
+        if (this.deps.lostTranscripts.has(record.claudeSessionId)) throw new Error(TRANSCRIPT_LOST);
+        return record;
+    }
+
+    private requireCurrentHistory(leafId: string | null, prepared: RecordState, accountKey: string): ReturnType<typeof proveHistory> {
+        const manager = this.deps.sessionManager;
+        if (manager.getLeafId() !== leafId) throw new Error(HISTORY_CHANGED);
+        const current = readRecord(manager);
+        const record = this.requireRecord(current, accountKey);
+        if (!record || !current.entryId || current.entryId !== prepared.entryId || current.latestEntryId !== prepared.latestEntryId) {
             throw new Error(HISTORY_CHANGED);
         }
-        const unseen = conversation.slice(base.count);
-        const replies = unseen.filter(message => message.role === "assistant");
-        if (replies.some(message => message.provider !== PROVIDER_ID)) throw new Error(HANDOFF);
-        if (replies.length > 0 && !record.failed) throw new Error(HISTORY_CHANGED);
-        if (unseen.length === 0) throw new Error(NO_NEW_INPUT);
-        return { record, good: record.good, unseen, rollback: record.failed };
+        return proveHistory(manager, { record, entryId: current.entryId }, this.deps.getBlockImages());
+    }
+
+    private async requireSourceTranscript(record: ContinuationRecord, signal?: AbortSignal, allowLive = false): Promise<void> {
+        const { lostTranscripts, io, cwd } = this.deps;
+        signal?.throwIfAborted();
+        if (lostTranscripts.has(record.claudeSessionId)) throw new Error(TRANSCRIPT_LOST);
+        if (record.failed && !record.good.claudeMessageId) return;
+        const live = this.live?.session;
+        if (allowLive && live?.id === record.claudeSessionId && !live.ended) return;
+        const exists = await io.sessionExists(record.claudeSessionId, cwd);
+        signal?.throwIfAborted();
+        if (lostTranscripts.has(record.claudeSessionId)) throw new Error(TRANSCRIPT_LOST);
+        if (!exists) throw new Error(TRANSCRIPT_MISSING);
     }
 
     /** Reuses the live process when it serves this request unchanged; otherwise starts Claude Code at the plan. */
     private async ensureLive(
         request: TurnRequest,
         plan: ContinuationPlan,
-        executable: string,
-        env: Record<string, string>,
-        identity: LoginIdentity,
+        login: RequestLogin,
+        recheckHistory?: () => void,
     ): Promise<Live> {
         const { io, cwd } = this.deps;
+        const { executable, env, identity } = login;
         const launchKey = createHash("sha256")
             .update(JSON.stringify([request.systemPrompt, request.tools.map(toToolDeclaration), request.thinking]))
             .digest("hex");
         const current = this.live;
-        if (current && (current.session.ended || current.launchKey !== launchKey
+        const replay = plan.transition?.replayHistoryCount !== undefined;
+        if (replay) {
+            await this.stopLive(true);
+        } else if (current && (current.session.ended || current.launchKey !== launchKey
             || current.session.id !== plan.record?.claudeSessionId || plan.rollback)) {
-            await this.releaseWaiting(current);
+            await this.retireSupersededTurn();
             await this.stopLive();
         }
+        recheckHistory?.();
         // Draining a replaced process can reveal extra usage after prepare's initial account check.
         this.requireUnblocked(identity.accountKey);
         if (this.live) return this.live;
         const start = this.startPoint(plan, request.conversation);
         const claudeSessionId = "resume" in start ? start.resume : start.sessionId;
-        if ("resume" in start && !(await io.sessionExists(start.resume, cwd))) throw new Error(TRANSCRIPT_MISSING);
+        if (plan.record && (replay || "resume" in start)) await this.requireSourceTranscript(plan.record, request.signal);
+        recheckHistory?.();
         const pending = createPendingTools();
         const toolServer = request.tools.length ? createToolServer(request.tools, pending) : undefined;
         const launcher = new ChildLauncher(io.spawn);
@@ -334,7 +553,7 @@ export class SessionRuntime {
             toolServer,
             start,
         }), {
-            rateLimit: info => this.rateLimit(live, info),
+            rateLimit: info => this.rateLimit(live, info, () => live.pending.clear()),
             transcriptLost: () => this.transcriptLost(claudeSessionId),
         }, launcher);
         // The reader loop reports only from its own task, so `live` must exist before this function awaits again.
@@ -342,10 +561,28 @@ export class SessionRuntime {
             session, pending, launchKey, accountKey: identity.accountKey, model: request.model.id,
             effort: request.effort, rateLimits: new ExtraUsageTracker(),
         };
+        await this.requireSessionReady(session, identity.accountKey, request.signal);
+        try {
+            if (plan.transition) await this.requireStartupEmail(session, identity);
+        } catch (error) {
+            await session.stop();
+            this.requireUnblocked(identity.accountKey);
+            throw error;
+        }
+        this.live = live;
+        return live;
+    }
+
+    private async requireSessionReady(
+        session: ClaudeSession,
+        accountKey: string,
+        signal?: AbortSignal,
+        stop: () => Promise<void> = () => session.stop(),
+    ): Promise<void> {
         try {
             const init = await deadline(session.ready, STARTUP_TIMEOUT_MS, () => {
                 throw new Error(STARTUP_TIMEOUT);
-            }, request.signal);
+            }, signal);
             const outdated = versionError(init.version);
             if (outdated) throw new Error(outdated);
             const { apiProvider, apiKeySource, tokenSource } = init.account;
@@ -355,15 +592,13 @@ export class SessionRuntime {
                 throw new Error(unsupportedRoute(apiProvider ?? apiKeySource ?? "unknown"));
             }
             // Startup itself can report extra usage, which blocks the account before any input is sent.
-            this.requireUnblocked(identity.accountKey);
+            this.requireUnblocked(accountKey);
         } catch (error) {
-            await session.stop();
+            await stop();
             // A startup report stops the process mid-handshake, so the block is the real cause of that failure.
-            this.requireUnblocked(identity.accountKey);
+            this.requireUnblocked(accountKey);
             throw new Error(startupError(errorMessage(error)));
         }
-        this.live = live;
-        return live;
     }
 
     /** Where a new process starts; a rollback without a successful reply starts over with the whole conversation. */
@@ -372,7 +607,7 @@ export class SessionRuntime {
         conversation: readonly ConversationMessage[],
     ): { sessionId: string } | { resume: string; resumeSessionAt?: string } {
         const { record } = plan;
-        if (!record) return { sessionId: randomUUID() };
+        if (!record || plan.transition?.replayHistoryCount !== undefined) return { sessionId: randomUUID() };
         if (!plan.rollback) return { resume: record.claudeSessionId };
         if (record.good.claudeMessageId) {
             return { resume: record.claudeSessionId, resumeSessionAt: record.good.claudeMessageId };
@@ -386,19 +621,19 @@ export class SessionRuntime {
     private async exchange(
         request: TurnRequest,
         writer: PiStreamWriter,
-        live: Live,
-        plan: ContinuationPlan,
-        identity: LoginIdentity,
-        latestRevision: number,
+        prepared: PreparedTurn,
     ): Promise<void> {
+        const { live, plan, login, state, requestLeafId } = prepared;
+        const { identity } = login;
         const { conversation, tools, signal } = request;
-        const revision = Math.max(plan.record?.revision ?? 0, latestRevision) + 1;
+        const revision = Math.max(plan.record?.revision ?? 0, state.latestRevision) + 1;
         const write = (seen: Checkpoint, failed: boolean, good: GoodCheckpoint = plan.good): void => {
             // A late billing report must invalidate the checkpoint even while shutdown drains the turn.
             if (this.closed && !failed) return;
             this.deps.writeRecord({
                 version: 1, piSessionId: this.deps.piSessionId, revision, claudeSessionId: live.session.id,
                 accountKey: identity.accountKey, seen, good, failed,
+                ...(requestLeafId === null ? {} : { requestLeafId }),
             });
         };
         let inputSent = false;
@@ -406,7 +641,8 @@ export class SessionRuntime {
         const converter = new ClaudeStreamConverter(writer, tools, request.model);
         let aborted = false;
         // Keep the failed checkpoint current even if detection follows this stream's terminal tool boundary.
-        live.onExtraUsage = () => write(seenAfterInput, true);
+        const onExtraUsage = () => write(seenAfterInput, true);
+        if (!plan.transition) live.onExtraUsage = onExtraUsage;
         const interrupt = (): void => {
             live.session.interrupt().catch(() => undefined);
         };
@@ -415,7 +651,7 @@ export class SessionRuntime {
             interrupt();
         };
         try {
-            await this.sendInput(request, writer, live, plan.unseen);
+            await this.sendInput(request, writer, prepared, onExtraUsage);
             inputSent = true;
             signal?.addEventListener("abort", onAbort, { once: true });
             if (signal?.aborted) onAbort();
@@ -483,9 +719,11 @@ export class SessionRuntime {
     private async sendInput(
         request: TurnRequest,
         writer: PiStreamWriter,
-        live: Live,
-        unseen: readonly ConversationMessage[],
+        prepared: PreparedTurn,
+        onExtraUsage: () => void,
     ): Promise<void> {
+        const { live, plan: { unseen, transition, record }, login, state, requestLeafId } = prepared;
+        const replayHistoryCount = transition?.replayHistoryCount;
         let payload: TurnPayload | undefined;
         if (live.waiting) {
             const waiting = live.waiting;
@@ -509,8 +747,27 @@ export class SessionRuntime {
             }
         }
         payload ??= {
-            model: request.model.id, effort: request.effort, input: renderInput(unseen), toolResults: [],
+            model: request.model.id, effort: request.effort, input: renderInput(unseen, replayHistoryCount), toolResults: [],
         };
+        if (transition && record) {
+            const replay = replayHistoryCount !== undefined;
+            const hookPayload = replay ? structuredClone(payload) : payload;
+            const replacement = await request.onPayload?.(hookPayload, request.model);
+            const effective = replacement === undefined ? hookPayload : replacement;
+            if (!isPayloadLike(effective, payload) || (replay && (!isDeepStrictEqual(effective.input, payload.input)
+                || !isDeepStrictEqual(effective.toolResults, payload.toolResults)))) throw new Error(INVALID_PAYLOAD);
+            await this.requireLoginUnchanged(login, record.accountKey, request.signal);
+            request.signal?.throwIfAborted();
+            this.requireUnblocked(live.accountKey);
+            const proof = this.requireCurrentHistory(requestLeafId, state, live.accountKey);
+            if (proof.replayHistoryCount !== replayHistoryCount
+                || !sameConversation(proof.conversation, replay ? unseen : request.conversation)) throw new Error(HISTORY_CHANGED);
+            live.session.begin(replay ? payload.input : effective.input, randomUUID());
+            live.onExtraUsage = onExtraUsage;
+            live.requestLeafId = requestLeafId;
+            writer.start();
+            return;
+        }
         const replacement = await request.onPayload?.(payload, request.model);
         if (replacement !== undefined) {
             if (!isPayloadLike(replacement, payload)) throw new Error(INVALID_PAYLOAD);
@@ -520,6 +777,7 @@ export class SessionRuntime {
         // A report may arrive during tool cleanup or an awaited payload hook, after prepare checked the guard.
         this.requireUnblocked(live.accountKey);
         writer.start();
+        live.requestLeafId = requestLeafId;
         if (live.waiting) {
             if (payload.input.length > 0) live.session.addUser(payload.input, randomUUID());
             for (const { toolCallId, result } of payload.toolResults) live.pending.resolve(toolCallId, result);

@@ -20,12 +20,14 @@ export interface ClaudeSession {
     readonly query: Query;
     readonly ready: Promise<InitInfo>;
     readonly ended: boolean;
+    readonly readerFailure: unknown;
     readonly running: boolean;
     begin(content: ContentBlock[], uuid: string): void;
     addUser(content: ContentBlock[], uuid: string): void;
     readStep(
         onMessage: (message: SDKMessage) => Promise<void>,
         isPiTool: (sdkName: string) => boolean,
+        signal?: AbortSignal,
     ): Promise<SDKResultMessage | "tools">;
     interrupt(): Promise<void>;
     stop(options?: { discardQueued?: boolean }): Promise<void>;
@@ -42,6 +44,7 @@ interface Turn {
 }
 
 export interface SessionObserver {
+    message?(message: SDKMessage): void;
     rateLimit(info: SDKRateLimitInfo): void;
     /** Claude Code lost transcript lines of this session, so resuming it would drop part of the conversation. */
     transcriptLost(): void;
@@ -67,8 +70,10 @@ export async function startClaudeSession(
     let ended = false;
     let failure: unknown;
     let stopping: Promise<void> | undefined;
+    let retiring: Promise<void> | undefined;
     // Additional input can survive the current result. Keep this conservative until the process exits.
     let mayHaveQueuedInput = false;
+    let discardingQueued = false;
 
     const ready = session.initializationResult().then((init): InitInfo => {
         initialized = true;
@@ -99,6 +104,7 @@ export async function startClaudeSession(
                     && (message.transcript_session_ids ?? [sessionId]).includes(sessionId)) {
                     observer.transcriptLost();
                 }
+                observer.message?.(message);
                 if (turn) {
                     turn.messages.push(message);
                     turn.wake?.();
@@ -148,9 +154,17 @@ export async function startClaudeSession(
         }
     }
 
+    function killAndClose(): void {
+        try {
+            launcher.kill();
+        } finally {
+            session.close();
+        }
+    }
+
     async function shutdown(): Promise<void> {
         try {
-            if (initialized && !ended) await interrupt();
+            if (initialized && !ended && !discardingQueued) await interrupt();
         } finally {
             input.close();
             // An uninitialized process has no conversation to flush.
@@ -170,6 +184,9 @@ export async function startClaudeSession(
         get ended() {
             return ended;
         },
+        get readerFailure() {
+            return failure;
+        },
         get running() {
             return !!turn && !turn.finished;
         },
@@ -184,46 +201,50 @@ export async function startClaudeSession(
             mayHaveQueuedInput = true;
             enqueue(content, uuid, "next");
         },
-        async readStep(onMessage, isPiTool) {
+        async readStep(onMessage, isPiTool, signal) {
             const active = turn;
             if (!active) throw new Error("No Claude turn to read");
             let calledTools = false;
-            while (true) {
-                const message = active.messages.shift();
-                if (!message) {
-                    if (ended) throw endedError();
-                    await new Promise<void>((resolve) => {
-                        active.wake = resolve;
-                    });
-                    continue;
-                }
-                await onMessage(message);
-                if (message.type === "assistant" && message.parent_tool_use_id === null) {
-                    for (const block of message.message.content) {
-                        if (block.type === "tool_use" && isPiTool(block.name)) calledTools = true;
+            const onAbort = () => active.wake?.();
+            signal?.addEventListener("abort", onAbort, { once: true });
+            try {
+                while (true) {
+                    signal?.throwIfAborted();
+                    const message = active.messages.shift();
+                    if (!message) {
+                        if (ended) throw endedError();
+                        await new Promise<void>(resolve => { active.wake = resolve; });
+                        active.wake = undefined;
+                        continue;
                     }
+                    await onMessage(message);
+                    signal?.throwIfAborted();
+                    if (message.type === "assistant" && message.parent_tool_use_id === null) {
+                        for (const block of message.message.content) {
+                            if (block.type === "tool_use" && isPiTool(block.name)) calledTools = true;
+                        }
+                    }
+                    const replyEnded = message.type === "stream_event" && message.parent_tool_use_id === null
+                        && message.event.type === "message_stop";
+                    if (calledTools && replyEnded) return "tools";
+                    if (message.type === "result") return message;
                 }
-                const replyEnded = message.type === "stream_event" && message.parent_tool_use_id === null
-                    && message.event.type === "message_stop";
-                if (calledTools && replyEnded) return "tools";
-                if (message.type === "result") return message;
+            } finally {
+                signal?.removeEventListener("abort", onAbort);
             }
         },
         interrupt,
         stop({ discardQueued } = {}) {
-            if (discardQueued && mayHaveQueuedInput && !ended) {
-                // Interrupt receipts race the CLI's next queued turn, and SDK close gives stdin EOF a grace
-                // period. Kill the child directly before either can allow more inference. Escalate an existing
-                // graceful shutdown too, since policy reports can arrive while it drains.
-                void interrupt().catch(() => undefined);
-                try {
-                    launcher.kill();
-                } finally {
-                    session.close();
-                }
+            if (discardQueued && mayHaveQueuedInput && !ended && !discardingQueued) {
+                // Neither interrupt nor stdin EOF prevents the CLI from starting queued input. Kill it first.
+                // Escalate an existing graceful shutdown too, since policy reports can arrive while it drains.
+                discardingQueued = true;
+                killAndClose();
             }
             stopping ??= shutdown();
-            return stopping;
+            // A retired child must not keep replay or settlement waiting after stdin EOF.
+            if (discardQueued) retiring ??= deadline(stopping, 2 * INTERRUPT_TIMEOUT_MS, killAndClose);
+            return retiring ?? stopping;
         },
         setModel: model => session.setModel(model),
         setEffort: effort => session.applyFlagSettings({ effortLevel: effort ?? null }),

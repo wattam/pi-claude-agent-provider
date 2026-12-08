@@ -4,8 +4,9 @@ import { NOT_LOGGED_IN, authStatusFailed, truncateReason, unsupportedRoute } fro
 import { errorMessage, isObject } from "./values.js";
 
 export interface LoginIdentity {
-    /** SHA-256 digest of the login email and organization id; the only identity the adapter keeps. */
+    /** SHA-256 digest of the login email and organization id; the only identity persisted. */
     accountKey: string;
+    email?: string;
 }
 
 interface AuthStatus {
@@ -47,5 +48,6 @@ export async function readLoginIdentity(
     if (status.apiProvider !== "firstParty") throw new Error(unsupportedRoute(String(status.apiProvider ?? "unknown")));
     if (status.authMethod !== "claude.ai") throw new Error(unsupportedRoute(String(status.authMethod ?? "unknown")));
     const accountKey = createHash("sha256").update(`${status.email ?? ""}\n${status.orgId ?? ""}`).digest("hex");
-    return { accountKey };
+    const email = typeof status.email === "string" && status.email.trim() ? status.email : undefined;
+    return { accountKey, email };
 }

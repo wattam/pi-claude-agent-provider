@@ -22,18 +22,16 @@ export function baseOptions(
     };
 }
 
-/** Options for one persisted chat session started fresh or resumed at `start`. */
-export function sessionOptions(input: {
+type RequestOptions = {
     base: Options;
     cwd: string;
     model: string;
     effort: EffortLevel | undefined;
     thinking: "adaptive" | "disabled";
     systemPrompt: string;
-    hooks: Options["hooks"];
-    toolServer: McpSdkServerConfigWithInstance | undefined;
-    start: { sessionId: string } | { resume: string; resumeSessionAt?: string };
-}): Options {
+};
+
+function requestOptions(input: RequestOptions): Options {
     return {
         ...input.base,
         cwd: input.cwd,
@@ -42,9 +40,33 @@ export function sessionOptions(input: {
         thinking: input.thinking === "adaptive" ? { type: "adaptive", display: "summarized" } : { type: "disabled" },
         systemPrompt: { type: "custom", prompt: input.systemPrompt, snapshot: false },
         includePartialMessages: true,
+    };
+}
+
+/** Options for one persisted chat session started fresh or resumed at `start`. */
+export function sessionOptions(input: RequestOptions & {
+    hooks: Options["hooks"];
+    toolServer: McpSdkServerConfigWithInstance | undefined;
+    start: { sessionId: string } | { resume: string; resumeSessionAt?: string };
+}): Options {
+    return {
+        ...requestOptions(input),
         persistSession: true,
         hooks: input.hooks,
         mcpServers: input.toolServer ? { [TOOL_SERVER_NAME]: input.toolServer } : {},
         ...input.start,
+    };
+}
+
+export function summaryOptions(input: RequestOptions): Options {
+    return {
+        ...requestOptions(input),
+        persistSession: false,
+        tools: [],
+        allowedTools: [],
+        mcpServers: {},
+        maxTurns: 1,
+        promptSuggestions: false,
+        agentProgressSummaries: false,
     };
 }

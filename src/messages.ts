@@ -9,8 +9,8 @@ export const STARTUP_TIMEOUT = "Claude Code did not start within 30 seconds. Che
     + "then retry.";
 export const BRIDGE_FAILED = "The Pi tool bridge did not connect to Claude Code; the request was stopped without "
     + "fallback tools.";
-export const STANDALONE = "Claude Agent only serves the active Pi chat. Standalone model calls (session naming, "
-    + "summaries, compaction, cache warming) are not supported.";
+export const STANDALONE = "Claude Agent serves the active Pi chat and its Pi compaction. Standalone model calls "
+    + "(session naming, branch and bug-report summaries, cache warming) are not supported.";
 export const HANDOFF = "This chat has history from another provider. Claude Agent cannot take over an existing "
     + "conversation; start a new session with /new and select a Claude Agent model.";
 export const HISTORY_CHANGED = "This chat's history no longer matches its Claude Agent session (edited history, "
@@ -29,6 +29,9 @@ export const NO_NEW_INPUT = "Claude Agent requires new user input or tool result
     + "requests are not supported.";
 export const INVALID_PAYLOAD = "A before_provider_request handler returned a payload Claude Agent cannot send.";
 export const ABORTED = "Request was aborted";
+export const COMPACTION_EMPTY = "Claude Agent returned an empty compaction summary.";
+export const COMPACTION_INCOMPLETE = "Claude Agent did not complete the compaction summary.";
+export const COMPACTION_TOOL_CALL = "Claude Agent compaction summary attempted to call a tool.";
 export const INTERRUPT_TIMEOUT = "Claude Code did not finish the interrupted turn within "
     + `${INTERRUPT_TIMEOUT_MS / 1000} seconds`;
 export const AUTH_EXPIRED = "Claude Code authentication failed or expired. Run `claude auth login` in a terminal, "
@@ -70,8 +73,8 @@ export function quotaExceeded(window?: string, resetsAt?: number): string {
         + " Claude Agent does not fall back to paid credits or API billing.";
 }
 
-export function extraUsageStopped(resetsAt?: number): string {
-    return "Claude Agent stopped this chat: Claude reported that this request uses extra usage credits because the "
+export function extraUsageStopped(resetsAt?: number, operation: "chat" | "compaction" = "chat"): string {
+    return `Claude Agent stopped this ${operation}: Claude reported that this request uses extra usage credits because the `
         + `subscription quota is used up. Claude Agent never relies on paid billing. ${blockedUntil(resetsAt)}`;
 }
 

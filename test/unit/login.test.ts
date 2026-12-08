@@ -28,14 +28,14 @@ function statusIO(stdout: unknown, exitCode = 0, stderr = ""): ClaudeIO & { call
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-test("a subscription login yields only a SHA-256 account key over email and organization", async () => {
+test("a subscription login exposes the verified email and preserves the v1 account digest", async () => {
     const io = statusIO(SUBSCRIPTION);
     const env = { PATH: "/usr/bin" };
     const identity = await readLoginIdentity(io, EXECUTABLE, env);
-    assert.deepEqual(identity, { accountKey: sha256("ada@example.test\norg-a") });
+    assert.deepEqual(identity, { email: "ada@example.test", accountKey: sha256("ada@example.test\norg-a") });
     assert.equal(io.calls[0][0], EXECUTABLE);
     assert.deepEqual(io.calls[0][1], env);
-    assert.doesNotMatch(JSON.stringify(identity), /ada@example\.test|org-a|Org A/);
+    assert.doesNotMatch(JSON.stringify(identity), /org-a|Org A/);
 });
 
 test("a different organization for the same email yields a different account key", async () => {

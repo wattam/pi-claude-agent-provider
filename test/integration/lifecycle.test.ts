@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { normalizeContext } from "@earendil-works/pi-ai";
 import { IDLE_STOP_MS } from "../../src/constants.js";
-import { STANDALONE } from "../../src/messages.js";
+import { STANDALONE_MESSAGE } from "../fixtures/compaction-pi.js";
 import { FakeClaude } from "../fixtures/fake-claude.js";
 import {
     captureTimers, eventually, PiHost, SONNET, startPi, terminalEvents, toolCallsOf,
@@ -42,14 +43,25 @@ test("standalone calls such as session naming fail without starting Claude Code"
     const context = normalizeContext({ systemPrompt: "Name this session", messages: [
         { role: "user", content: "Summarize the chat", timestamp: 1 },
     ] });
-    for (const sessionId of [undefined, "another-session"]) {
-        const stream = host.provider.streamSimple(SONNET, context, sessionId ? { sessionId } : {});
-        const message = await stream.result();
-        assert.equal(message.stopReason, "error");
-        assert.equal(message.errorMessage, STANDALONE);
+    for (const call of [host.provider.stream, host.provider.streamSimple]) {
+        for (const sessionId of [undefined, "another-session", host.sessionManager.getSessionId()]) {
+            const message = await call(SONNET, context, { sessionId, signal: new AbortController().signal }).result();
+            assert.equal(message.stopReason, "error");
+            assert.equal(message.errorMessage, STANDALONE_MESSAGE);
+        }
     }
     assert.equal(fake.processes.length, 0);
     assert.equal(fake.authStatusCalls, 0);
+});
+
+test("provider guidance distinguishes Pi compaction from unsupported standalone calls", async () => {
+    const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8");
+    assert.match(readme, /`\/compact \[instructions\]`/);
+    const limitations = readme.split("\n## Limitations\n")[1]?.split("\n## ")[0];
+    assert.ok(limitations);
+    assert.match(limitations, /session naming/i);
+    assert.match(limitations, /cache warming/i);
+    assert.doesNotMatch(limitations, /^- [^\n]*(?:\bcompaction\b|\/compact\b)/im);
 });
 
 test("a standalone call during an active chat leaves the chat's state untouched", async (t) => {
@@ -60,7 +72,7 @@ test("a standalone call during an active chat leaves the chat's state untouched"
         { role: "user", content: "Summarize the chat", timestamp: 1 },
     ] });
     const message = await host.provider.streamSimple(SONNET, context, { sessionId: "naming-call" }).result();
-    assert.equal(message.errorMessage, STANDALONE);
+    assert.equal(message.errorMessage, STANDALONE_MESSAGE);
     assert.equal(host.records.length, records);
     assert.equal(fake.userMessages.length, 1);
     const next = await chat.ask("second");

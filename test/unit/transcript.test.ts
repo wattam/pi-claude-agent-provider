@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantMessage, Message, ToolResultMessage, UserMessage, Usage } from "@earendil-works/pi-ai";
 import { unsupportedImage } from "../../src/messages.js";
-import { conversationMessages, messageKey, prefixHash, renderInput, renderPlain } from "../../src/transcript.js";
+import { conversationMessages, matchesCheckpoint, messageKey, prefixHash, renderInput, renderPlain, sameConversation } from "../../src/transcript.js";
 
 const ZERO: Usage = {
     input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -28,7 +28,7 @@ test("conversation excludes system messages and failed or aborted assistant repl
     const messages: Message[] = [
         { role: "system", content: "prompt", timestamp: 0 }, kept[0],
         assistant({ stopReason: "error", errorMessage: "boom" }), assistant({ stopReason: "aborted" }), kept[1],
-            kept[2],
+        kept[2],
     ];
     assert.deepEqual(conversationMessages(messages), kept);
 });
@@ -86,7 +86,7 @@ test("plain rendering rejects unsupported image types", () => {
 
 test("new user-only input is sent without a history checkpoint", () => {
     const unseen = [user("first"), user("second")];
-    assert.deepEqual(renderInput(unseen), renderPlain(unseen));
+    assert.deepEqual(renderInput(unseen), [{ type: "text", text: "first" }, { type: "text", text: "second" }]);
 });
 
 test("unseen history is wrapped in one checkpoint before the trailing user input", () => {
@@ -119,6 +119,37 @@ test("unseen history is wrapped in one checkpoint before the trailing user input
         cursor = index + part.length;
     }
     assert.doesNotMatch(text, /private reasoning/);
+});
+
+test("replay marks a summary and retained user-only history before the pending input", () => {
+    const blocks = renderInput([user("Previous summary"), user("Retained request"), user("Continue")], 2) as Block[];
+    assert.match(blocks[0].text ?? "", /^<conversation-checkpoint>\nThe following is prior Pi conversation\./);
+    assert.match(joined(blocks), /<user>[\s\S]*Previous summary[\s\S]*<user>[\s\S]*Retained request/);
+    assert.deepEqual(blocks.slice(-2), [{ type: "text", text: "</conversation-checkpoint>" }, { type: "text", text: "Continue" }]);
+    assert.equal((renderInput([user("Summary only")], 1) as Block[]).at(-1)?.text, "</conversation-checkpoint>");
+});
+
+test("checkpoint matching rejects shortened or edited prefixes", () => {
+    const seen = [user("known"), assistant()];
+    const checkpoint = { count: 2, hash: prefixHash(seen, 2) };
+    assert.equal(matchesCheckpoint([...seen, user("new")], checkpoint), true);
+    assert.equal(matchesCheckpoint(seen.slice(0, 1), checkpoint), false);
+    assert.equal(matchesCheckpoint([user("edited"), seen[1]], checkpoint), false);
+});
+
+test("replay comparison checks visible content and fields omitted by v1 keys", () => {
+    const call = { type: "toolCall" as const, id: "toolu_1", name: "read", arguments: { path: "a.txt" } };
+    const reply = assistant({ content: [{ type: "text", text: "Answer" }, call] });
+    const kept = [user("input"), reply, toolResult()];
+    assert.equal(sameConversation(kept, structuredClone(kept)), true);
+    assert.equal(sameConversation(kept, kept.slice(0, 2)), false);
+    assert.equal(sameConversation(kept, [kept[2], reply, kept[0]]), false);
+    assert.equal(sameConversation(kept, [kept[0], reply, toolResult({ toolName: "different" })]), false);
+    for (const overrides of [
+        { stopReason: "length" as const, content: reply.content },
+        { content: [{ type: "text" as const, text: "Edited" }, call] },
+        { content: [reply.content[0], { ...call, arguments: { path: "b.txt" } }] },
+    ]) assert.equal(sameConversation(kept, [kept[0], assistant(overrides), kept[2]]), false);
 });
 
 test("tool result images in unseen history are forwarded as image blocks", () => {

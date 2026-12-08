@@ -38,6 +38,7 @@ export class ClaudeStreamConverter {
         private readonly writer: PiStreamWriter,
         private readonly tools: readonly Tool[],
         private readonly model: Model<Api>,
+        private readonly options: { acceptAssistantBlocks?: boolean } = {},
     ) {}
 
     /** Pi tool_use ids of the last top-level API message. */
@@ -165,8 +166,8 @@ export class ClaudeStreamConverter {
         const apiMessage = message.message;
         this.usage.update(apiMessage.id, apiMessage.usage);
         if (this.streamed.has(apiMessage.id)) return;
-        // Claude Code sent this reply without stream events; build its content once from the complete message.
-        this.streamed.add(apiMessage.id);
+        // Summary frames without stream events can carry separate blocks under the same API message ID.
+        if (!this.options.acceptAssistantBlocks) this.streamed.add(apiMessage.id);
         this.toolCallIds = [];
         for (const block of apiMessage.content) {
             if (block.type === "text") {

@@ -33,6 +33,12 @@ Interactive and RPC Pi refresh the catalog in the background. Discovery starts C
 
 Each model exposes only its reported `supportedEffortLevels` (`low`, `medium`, `high`, `xhigh`, `max`). The selected Pi thinking level becomes the SDK effort. `off` and `minimal` are unsupported on reasoning models. A model without effort levels runs with thinking disabled.
 
+## Compaction
+
+Use Pi's `/compact [instructions]` to summarize older context, even when automatic compaction is disabled. Pi controls automatic compaction with its normal settings, including `compaction.enabled`, `reserveTokens`, `keepRecentTokens`, and matching `compaction.modelOverrides`.
+
+The selected Claude Agent model summarizes through the Claude subscription in a separate, tool-free process that saves no native transcript. Pi saves its normal compaction entry. On the next chat request, Claude Agent starts a fresh native chat with the saved summary and retained context. The Pi session ID stays the same, and raw history remains in the Pi session file.
+
 ## Extra-usage policy
 
 The provider does not look up the paid-usage (`extra_usage`) setting before a request. Requests run on the subscription quota whether extra usage is enabled or not.
@@ -47,13 +53,15 @@ During a request, Claude Code reports rate-limit status. When a report shows ext
 
 Rate-limit observation stays active while Pi executes tools and while an interrupted turn drains, including during cancellation, agent settlement, and shutdown. The first report of extra usage triggers interruption and process shutdown immediately, records a failed continuation checkpoint, warns once, and blocks the account even if the Pi stream already ended at a tool boundary. If additional user input may remain queued, the provider kills the Claude Code child immediately without waiting for the interrupt receipt or result: plain interruption preserves queued prompts, and SDK close allows an EOF grace period. Otherwise, the provider drains the interrupted turn for late rate-limit reports. If Claude rejects the interrupt or does not acknowledge and drain it within five seconds, the provider closes the process instead of waiting indefinitely.
 
+An extra-usage report during compaction stops the summary child, shows the same warning, and blocks the account under the same policy. It saves no summary or chat checkpoint.
+
 The provider tracks each subscription window reported as exhausted through extra usage in use, rejected status, or utilization of at least 100%. Requests stay blocked until the latest reset of those exhausted windows. Resets from non-exhausted windows cannot end the block. Reports before detection or during interruption can supply missing reset data for the same exhausted window without another interrupt. A report with `rateLimitType: "overage"` describes the extra-usage window, not a subscription reset; its reset time and unnamed resets are ignored. Missing reset data cannot erase a known reset for the same window. If any identified exhausted window has no reported reset, or no exhausted subscription window is identified, the block lasts until Pi restarts.
 
 The report arrives after Claude accepted the request, so the stopped request may already be billed. Disabling extra usage account-side is the only way to prevent any paid usage. Pi's `warnings.anthropicExtraUsage` setting has no effect on this policy.
 
 ## State and privacy
 
-Continuation state is stored as `claude-agent-state` custom entries in the Pi session. Each entry holds the Claude session id, conversation checkpoints, and a SHA-256 digest of the login's account and organization. No email, organization name, organization id, or prompt text is stored. Claude transcripts stay in Claude Code's own project storage. The provider reads no saved credentials. The Claude child process gets an environment without `ANTHROPIC_*` variables and without cloud or gateway routing variables; Pi's own environment is not changed.
+Continuation state is stored as `claude-agent-state` custom entries in the Pi session. Each entry holds the Claude session ID, conversation checkpoints, a SHA-256 digest of the login's account and organization, and an optional Pi branch leaf ID captured when the chat request was prepared. No email, organization name, organization id, or prompt text is stored. Claude transcripts stay in Claude Code's own project storage. The provider reads no saved credentials. The Claude child process gets an environment without `ANTHROPIC_*` variables and without cloud or gateway routing variables; Pi's own environment is not changed.
 
 ## Transcript write failures
 
@@ -63,7 +71,7 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 
 - No provider handoff: a chat with history from another provider cannot continue on Claude Agent, and a Claude Agent chat cannot be handed back after another provider replied.
 - Forked and cloned sessions, `/tree` navigation to an earlier branch, and edited history fail with an error that names `/new`.
-- Compaction, automatic session naming, cache warming, and other standalone model calls are not supported.
+- Standalone model calls such as automatic session naming, branch and bug-report summaries, and cache warming are not supported.
 - `after_provider_response` is not emitted.
 - A changed system prompt or tool set restarts the Claude Code process on the same Claude session.
 - On Claude Code 2.1.328 or later, the provider disables automatic resumption of tool calls deferred by a Claude Code hook. Pi owns tool execution.

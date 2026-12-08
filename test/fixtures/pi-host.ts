@@ -23,6 +23,7 @@ import { FakeClaude } from "./fake-claude.js";
 
 // The extension keeps the extra-usage guard on globalThis under this key for the Pi process lifetime.
 export const GUARD_KEY = Symbol.for("claude-agent-provider.extra-usage-guard");
+const LOST_TRANSCRIPTS_KEY = Symbol.for("claude-agent-provider.lost-transcripts");
 export const CWD = "/work/project";
 
 export const SONNET = toPiModel({
@@ -48,6 +49,7 @@ export class PiHost {
     readonly notifications: Notification[] = [];
     provider!: Provider;
     providerRegistrations = 0;
+    chatSignal: AbortSignal | undefined;
     private handlers = new Map<string, Handler[]>();
 
     constructor(
@@ -58,12 +60,15 @@ export class PiHost {
 
     /** Forget process-scoped state, as a fresh Pi process would. */
     static newProcess(): void {
-        delete (globalThis as Record<symbol, unknown>)[GUARD_KEY];
+        const holder = globalThis as Record<symbol, unknown>;
+        delete holder[GUARD_KEY];
+        delete holder[LOST_TRANSCRIPTS_KEY];
     }
 
     load(): void {
         this.handlers = new Map();
         const pi = {
+            getSettings: () => ({}),
             registerProvider: (provider: Provider) => {
                 this.provider = provider;
                 this.providerRegistrations++;
@@ -80,7 +85,9 @@ export class PiHost {
     }
 
     context(model?: Model<string>): ExtensionContext {
+        const host = this;
         return {
+            get signal() { return host.chatSignal; },
             sessionManager: this.sessionManager,
             cwd: CWD,
             hasUI: this.hasUI,
@@ -182,8 +189,10 @@ export class Chat {
     start(options: SimpleStreamOptions = {}, onEvent?: (event: AssistantMessageEvent) => void): Promise<StreamRun> {
         const { systemPrompt, tools, messages } = this;
         const context = normalizeContext({ systemPrompt, tools, messages });
+        const signal = options.signal ?? new AbortController().signal;
+        this.host.chatSignal = signal;
         const stream = this.host.provider.streamSimple(this.model, context, {
-            sessionId: this.host.sessionManager.getSessionId(), ...options,
+            sessionId: this.host.sessionManager.getSessionId(), ...options, signal,
         });
         return (async (): Promise<StreamRun> => {
             const events: AssistantMessageEvent[] = [];

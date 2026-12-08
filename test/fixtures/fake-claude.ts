@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
-import type { AccountInfo, ModelInfo, SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
+import type { AccountInfo, ModelInfo, SDKAssistantMessageError, SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ClaudeIO } from "../../src/io.js";
 
@@ -38,6 +38,7 @@ export interface FakeTokens {
 export interface AssistantOptions {
     usage?: FakeTokens;
     stopReason?: string;
+    error?: SDKAssistantMessageError;
     stream?: boolean;
     messageId?: string;
 }
@@ -92,6 +93,8 @@ export class FakeClaude {
     onInterrupt: ((turn: FakeTurn | undefined) => Promise<void>) | undefined;
     /** Runs while the CLI handles `initialize`, so anything written lands before the init response. */
     onInitialize: ((child: FakeProcess) => void) | undefined;
+    /** Overrides the default clean exit when the SDK closes stdin. */
+    onStdinEnd: ((child: FakeProcess) => void) | undefined;
     onTurn: (turn: FakeTurn) => Promise<void> = async (turn) => {
         await turn.reply("ok");
     };
@@ -163,6 +166,7 @@ export class FakeProcess extends EventEmitter {
     listedTools: { name: string; description?: string; inputSchema?: unknown; _meta?: Json }[] = [];
     initialize: Json | undefined;
     model: string | undefined;
+    private readonly generatedSessionId = randomUUID();
     private nextRequest = 0;
     private nextMcp = 0;
     private readonly pending = new Map<string, { resolve(value: Json): void; reject(error: Error): void }>();
@@ -179,11 +183,14 @@ export class FakeProcess extends EventEmitter {
         }
         this.model = this.flags.get("model");
         createInterface({ input: this.stdin }).on("line", line => this.receive(line));
-        this.stdin.on("end", () => this.exit(0, null));
+        this.stdin.on("end", () => {
+            if (this.fake.onStdinEnd) this.fake.onStdinEnd(this);
+            else this.exit(0, null);
+        });
     }
 
     get sessionId(): string | undefined {
-        return this.flags.get("session-id") ?? this.flags.get("resume");
+        return this.flags.get("session-id") ?? this.flags.get("resume") ?? (this.persist ? undefined : this.generatedSessionId);
     }
 
     get persist(): boolean {
@@ -340,7 +347,7 @@ export class FakeProcess extends EventEmitter {
         this.draining = false;
     }
 
-    private exit(code: number | null, signal: NodeJS.Signals | null): void {
+    exit(code: number | null = 0, signal: NodeJS.Signals | null = null): void {
         if (this.exited) return;
         this.exited = true;
         this.exitCode = code;
@@ -443,7 +450,7 @@ export class FakeTurn {
         }
         const uuid = randomUUID();
         this.emit({
-            type: "assistant", uuid,
+            type: "assistant", uuid, ...(options.error ? { error: options.error } : {}),
             message: {
                 id, type: "message", role: "assistant", model, content, stop_reason: stopReason, stop_sequence: null,
                 usage,
