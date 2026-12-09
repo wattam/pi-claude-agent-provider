@@ -5,7 +5,7 @@ Registers the Pi provider `claude-agent` (display name `Claude Agent`, API id `c
 ## Requirements
 
 - Linux. The provider does not register on other operating systems. macOS support is unverified.
-- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Validated with Pi 1.8.0, Claude Code 2.1.335, and Agent SDK 0.3.335 using automated tests and CLI initialization without an inference prompt.
+- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Validated with Pi 1.9.0, Claude Code 2.1.341, and Agent SDK 0.3.337 using automated tests and live print-mode prompts, including a Pi tool call.
 - Claude Code logged in with the Claude subscription login: `claude auth login`.
 - Node.js 22.19.0 or later.
 
@@ -76,7 +76,6 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 - `after_provider_response` is not emitted.
 - A changed system prompt or tool set restarts the Claude Code process on the same Claude session.
 - On Claude Code 2.1.328 or later, the provider disables automatic resumption of tool calls deferred by a Claude Code hook. Pi owns tool execution.
-- Live cache tests consume subscription quota and need explicit authorization.
 
 ## Development
 
@@ -89,6 +88,6 @@ npm run typecheck
 npm test
 ```
 
-For a checkout outside the managed Pi extensions directory, set `PI_HOST_NODE_MODULES` to your Pi release's `node_modules` directory before linking. Refresh the links after updating Pi.
+For a checkout outside the managed Pi extensions directory, set `PI_HOST_NODE_MODULES` to your Pi release's `node_modules` directory before linking. `npm ci` and `npm install` remove the links; run `npm run link:host` again after either, and after updating Pi.
 
 The repository's `.npmrc` skips optional dependencies, including the SDK's bundled Claude Code binary, and leaves Pi's host peers to `link:host`. Development uses TypeScript 6 because TypeScript 7 needs an optional native compiler binary.
