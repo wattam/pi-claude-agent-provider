@@ -3,7 +3,7 @@ import test from "node:test";
 import { contentText, type AssistantMessage, type ToolResultMessage, type UserMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { proveHistory } from "../../src/continuation-history.js";
+import { currentConversation, isBranchUnchangedSinceRecord, proveHistory } from "../../src/continuation-history.js";
 import { HISTORY_CHANGED } from "../../src/messages.js";
 import type { ContinuationRecord } from "../../src/record.js";
 import { prefixHash, type ConversationMessage } from "../../src/transcript.js";
@@ -150,4 +150,43 @@ test("image blocking verifies the old checkpoint and canonical replay with Pi's 
     const proof = proveHistory(manager, state, true);
     assert.equal(proof.replayHistoryCount, 4);
     assert.deepEqual(proof.conversation.slice(1), [reply, { ...result, content: [blocked] }, repeatedText]);
+});
+
+test("a branch that only gained Claude replies and input since the record is unchanged", () => {
+    const { manager, state } = normal();
+    manager.appendMessage(user("[harness] round 1", 3));
+    manager.appendMessage(user("Next request", 4));
+    assert.equal(isBranchUnchangedSinceRecord(manager, state), true);
+});
+
+for (const change of ["foreign reply", "branch summary", "other branch", "missing anchor", "anchor after record"] as const) {
+    test(`a branch with ${change} is not unchanged since the record`, () => {
+        const { manager, state } = normal();
+        if (change === "foreign reply") manager.appendMessage(assistant({ provider: "openai", api: "openai-responses", timestamp: 3 }));
+        if (change === "branch summary") manager.branchWithSummary(manager.getLeafId(), "Abandoned branch summary");
+        if (change === "other branch") {
+            manager.branch(state.entryId);
+            manager.appendMessage(user("Alternate request", 3));
+        }
+        if (change === "missing anchor") state.record.requestLeafId = "missing-leaf";
+        if (change === "anchor after record") state.record.requestLeafId = manager.getLeafId() ?? undefined;
+        assert.equal(isBranchUnchangedSinceRecord(manager, state), false);
+    });
+}
+
+test("the current conversation is Pi's projected conversation without failed replies", () => {
+    const { manager, initial, reply } = normal();
+    manager.appendMessage(assistant({ timestamp: 3, responseId: "failed-msg", stopReason: "error", errorMessage: "Overloaded" }));
+    const next = user("Next request", 4);
+    manager.appendMessage(next);
+    assert.deepEqual(currentConversation(manager, false), [initial, reply, next]);
+});
+
+test("the current conversation applies image blocking like Pi's request conversion", () => {
+    const manager = SessionManager.inMemory("/work/project");
+    const image = { type: "image" as const, mimeType: "image/png", data: "iVBORw0KGgo=" };
+    const message = user([{ type: "text", text: "Look" }, image]);
+    manager.appendMessage(message);
+    assert.deepEqual(currentConversation(manager, false), [message]);
+    assert.deepEqual(currentConversation(manager, true), [user([{ type: "text", text: "Look" }, { type: "text", text: "Image reading is disabled." }])]);
 });

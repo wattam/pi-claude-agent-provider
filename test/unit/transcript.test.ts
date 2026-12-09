@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantMessage, Message, ToolResultMessage, UserMessage, Usage } from "@earendil-works/pi-ai";
 import { unsupportedImage } from "../../src/messages.js";
-import { conversationMessages, matchesCheckpoint, messageKey, prefixHash, renderInput, renderPlain, sameConversation } from "../../src/transcript.js";
+import type { ContinuationRecord } from "../../src/record.js";
+import {
+    continuesCheckpoint, conversationMessages, matchesCheckpoint, messageKey, prefixHash, renderInput, renderPlain, sameConversation,
+    type ConversationMessage,
+} from "../../src/transcript.js";
 
 const ZERO: Usage = {
     input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -135,6 +139,25 @@ test("checkpoint matching rejects shortened or edited prefixes", () => {
     assert.equal(matchesCheckpoint([...seen, user("new")], checkpoint), true);
     assert.equal(matchesCheckpoint(seen.slice(0, 1), checkpoint), false);
     assert.equal(matchesCheckpoint([user("edited"), seen[1]], checkpoint), false);
+});
+
+test("an edited prefix or an unrecorded own reply no longer continues the native checkpoint", () => {
+    const checkpoint = (messages: ConversationMessage[]) => ({ count: messages.length, hash: prefixHash(messages, messages.length) });
+    const record = (seen: ConversationMessage[], good: ConversationMessage[], failed: boolean): ContinuationRecord => ({
+        version: 1, piSessionId: "pi-session", revision: 1, claudeSessionId: "native-session", accountKey: "a".repeat(64),
+        seen: checkpoint(seen), good: { ...checkpoint(good), claudeMessageId: "native-msg" }, failed,
+    });
+    const seen = [user("known"), assistant()];
+    const current = record(seen, seen, false);
+    assert.equal(continuesCheckpoint([...seen, user("[harness] round 1"), user("new")], current), true);
+    assert.equal(continuesCheckpoint([user("edited"), seen[1], user("new")], current), false);
+    assert.equal(continuesCheckpoint(seen.slice(0, 1), current), false);
+    assert.equal(continuesCheckpoint([...seen, user("new"), assistant({ timestamp: 5, responseId: "uuid-2" })], current), false);
+    assert.equal(continuesCheckpoint([...seen, assistant({ provider: "openai", timestamp: 5 })], current), true);
+    const failed = record([...seen, user("failed request")], seen, true);
+    assert.equal(continuesCheckpoint([...seen, user("failed request"), user("retry")], failed), true);
+    assert.equal(continuesCheckpoint([...seen, assistant({ timestamp: 5, responseId: "uuid-2" }), user("retry")], failed), true);
+    assert.equal(continuesCheckpoint([user("edited"), seen[1], user("retry")], failed), false);
 });
 
 test("replay comparison checks visible content and fields omitted by v1 keys", () => {

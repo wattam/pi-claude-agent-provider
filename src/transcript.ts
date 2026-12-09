@@ -67,14 +67,20 @@ export function messageKey(message: ConversationMessage): string {
 }
 
 /** Chained digest of the first `count` messages; "" for an empty prefix. */
-export function prefixHash(messages: readonly ConversationMessage[], count: number): string {
+export function prefixHash(messages: readonly ConversationMessage[], count: number, includeContent = false): string {
     let hash = "";
-    for (let index = 0; index < count; index++) hash = sha256(`${hash}\n${messageKey(messages[index])}`);
+    for (let index = 0; index < count; index++) {
+        const message = messages[index];
+        hash = sha256(`${hash}\n${includeContent ? contentKey(message) : messageKey(message)}`);
+    }
     return hash;
 }
 
 export function matchesCheckpoint(messages: readonly ConversationMessage[], checkpoint: Checkpoint): boolean {
-    return messages.length >= checkpoint.count && prefixHash(messages, checkpoint.count) === checkpoint.hash;
+    if (messages.length < checkpoint.count) return false;
+    return checkpoint.contentHash !== undefined
+        ? prefixHash(messages, checkpoint.count, true) === checkpoint.contentHash
+        : prefixHash(messages, checkpoint.count) === checkpoint.hash;
 }
 
 /** How the request continues the chat's native Claude session. */
@@ -86,7 +92,9 @@ export interface ContinuationPlan {
     unseen: ConversationMessage[];
     rollback: boolean;
     /** Crosses a proven save or omission. A replay count means the native prefix must be rebuilt. */
-    transition?: { replayHistoryCount?: number };
+    transition?: { conversation: ConversationMessage[]; replayHistoryCount?: number };
+    /** A context hook changed the conversation on an unchanged branch: a new native session receives it as a replay. */
+    editedReplayCount?: number;
 }
 
 export function matchContinuation(
@@ -106,6 +114,13 @@ export function matchContinuation(
     return { record, good: record.good, unseen, rollback: record.failed };
 }
 
+/** True when the conversation extends the native checkpoint without an own reply that no record saw. */
+export function continuesCheckpoint(conversation: readonly ConversationMessage[], record: ContinuationRecord): boolean {
+    const base = record.failed ? record.good : record.seen;
+    if (!matchesCheckpoint(conversation, base)) return false;
+    return record.failed || !conversation.slice(base.count).some(message => message.role === "assistant" && message.provider === PROVIDER_ID);
+}
+
 function visibleReply(message: AssistantMessage): unknown[] {
     return message.content.flatMap<unknown>(block => {
         if (block.type === "text") return [{ type: block.type, text: block.text }];
@@ -117,17 +132,24 @@ function visibleReply(message: AssistantMessage): unknown[] {
     });
 }
 
+function contentKey(message: ConversationMessage): string {
+    const identity = messageKey(message);
+    if (message.role === "assistant") return canonical([identity, message.stopReason, visibleReply(message)]);
+    if (message.role === "toolResult") return canonical([identity, message.toolName]);
+    return identity;
+}
+
 /** Verify replay content beyond the v1 checkpoint identities. */
 export function sameConversation(a: readonly ConversationMessage[], b: readonly ConversationMessage[]): boolean {
-    return a.length === b.length && a.every((message, index) => {
-        const other = b[index];
-        if (message.role !== other.role || messageKey(message) !== messageKey(other)) return false;
-        if (message.role === "toolResult" && other.role === "toolResult") return message.toolName === other.toolName;
-        if (message.role === "assistant" && other.role === "assistant") {
-            return message.stopReason === other.stopReason && canonical(visibleReply(message)) === canonical(visibleReply(other));
-        }
-        return true;
-    });
+    return a.length === b.length && a.every((message, index) => contentKey(message) === contentKey(b[index]));
+}
+
+/** Keep the current prompt plain when it is still at the end of the edited conversation. */
+export function editedReplayBoundary(conversation: readonly ConversationMessage[], projected: readonly ConversationMessage[]): number {
+    const input = conversation.at(-1);
+    const prompt = projected.at(-1);
+    const pending = input?.role === "user" && (prompt === undefined || (prompt.role === "user" && messageKey(input) === messageKey(prompt)));
+    return pending ? Math.max(1, conversation.length - 1) : conversation.length;
 }
 
 function imageBlock(image: ImageContent): ContentBlock {
@@ -202,7 +224,7 @@ function historyBlocks(message: ConversationMessage): ContentBlock[] {
 export function renderInput(unseen: readonly ConversationMessage[], replayHistoryCount?: number): ContentBlock[] {
     const end = Math.max(unseen.findLastIndex(message => message.role !== "user") + 1, replayHistoryCount ?? 0);
     const blocks: ContentBlock[] = [];
-    if (end > 0) {
+    if (end > 0 || replayHistoryCount !== undefined) {
         const open = replayHistoryCount === undefined ? CHECKPOINT_OPEN : REPLAY_OPEN;
         blocks.push(text(open), ...unseen.slice(0, end).flatMap(historyBlocks), text(CHECKPOINT_CLOSE));
     }

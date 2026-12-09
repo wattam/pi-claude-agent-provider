@@ -13,8 +13,8 @@ export const STANDALONE = "Claude Agent serves the active Pi chat and its Pi com
     + "(session naming, branch and bug-report summaries, cache warming) are not supported.";
 export const HANDOFF = "This chat has history from another provider. Claude Agent cannot take over an existing "
     + "conversation; start a new session with /new and select a Claude Agent model.";
-export const HISTORY_CHANGED = "This chat's history no longer matches its Claude Agent session (edited history, "
-    + "provider switch, or /tree navigation). Start a new session with /new to continue with Claude Agent.";
+export const HISTORY_CHANGED = "This chat's history no longer matches its Claude Agent session (provider switch or "
+    + "/tree navigation). Start a new session with /new to continue with Claude Agent.";
 export const FORKED = "This chat was forked or cloned from another session. Claude Agent cannot continue a forked "
     + "chat; start a new session with /new.";
 export const ACCOUNT_CHANGED = "This chat's Claude Agent state belongs to a different Claude login. Run "

@@ -3,7 +3,7 @@ import test from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
-import { ACCOUNT_CHANGED, HISTORY_CHANGED } from "../../src/messages.js";
+import { ACCOUNT_CHANGED } from "../../src/messages.js";
 import type { ContinuationRecord } from "../../src/record.js";
 import {
     assertInOrder, FOCUS, OLD, RECENT, startCompactionPi, SUMMARY, summarize, userText,
@@ -333,7 +333,7 @@ test("a prefix-only split merges the previous summary without a history update r
     assertInOrder(pi.saves[1].summary, [SUMMARY, "Turn Context (split turn)", "Prefix checkpoint."]);
 });
 
-test("a replay rejects a tool result with a nickname instead of its canonical name", async t => {
+test("a context hook edit after a proven compaction starts a new Claude session with the edited conversation as a replay", async t => {
     const calls: string[] = [];
     let rewrite = false;
     const pi = await startCompactionPi(t, {
@@ -356,12 +356,19 @@ test("a replay rejects a tool result with a nickname instead of its canonical na
     await pi.prompt(TOOL_TURN);
     await pi.session.compact();
     assert.ok(pi.manager.buildSessionProjection().messages.some(message => message.role === "toolResult" && message.toolName === "read"));
-    const sent = pi.fake.userMessages.length;
+    const sessions = pi.fake.sessionProcesses.length;
     rewrite = true;
     await pi.prompt("Continue from the saved result.");
     const last = pi.messages.at(-1)?.message;
-    assert.equal(last?.role === "assistant" && last.errorMessage, HISTORY_CHANGED);
-    assert.equal(pi.fake.userMessages.length, sent);
+    assert.equal(last?.role === "assistant" && last.stopReason, "stop");
+    assert.equal(pi.fake.sessionProcesses.length, sessions + 1);
+    const replay = pi.fake.sessionProcesses.at(-1)!;
+    assert.equal(replay.flags.has("resume"), false);
+    const text = userText(replay);
+    assert.match(text, /^<conversation-checkpoint>\nThe following is prior Pi conversation\./);
+    assert.equal(text.match(/"name":"nickname"/g)?.length, 1);
+    assert.match(text, /Continue from the saved result\.$/);
+    assert.equal(replay.toolCalls.length, 0);
     assert.deepEqual(calls, ["read:keep.txt"]);
 });
 

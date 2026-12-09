@@ -20,19 +20,30 @@ function isTransition(entry: SessionEntry): entry is Transition {
     return entry.type === "compaction" || entry.type === "context_edit";
 }
 
-/** Scan the append-only tree, not just the active branch. A sibling transition can leave the leaf unchanged. */
-function descendantTransitions(entries: SessionEntry[], anchor: string | null): Transition[] {
+/** Scan the append-only tree, not just the active branch. A sibling entry can leave the leaf unchanged. */
+function descendants(entries: SessionEntry[], anchor: string | null): SessionEntry[] {
     const anchorIndex = entries.findIndex(entry => entry.id === anchor);
     if (anchor !== null && anchorIndex < 0) return [];
-    const descendants = new Set<string | null>([anchor]);
-    const transitions: Transition[] = [];
+    const ids = new Set<string | null>([anchor]);
+    const found: SessionEntry[] = [];
     for (let i = anchorIndex + 1; i < entries.length; i++) {
         const entry = entries[i];
-        if (!descendants.has(entry.parentId)) continue;
-        descendants.add(entry.id);
-        if (isTransition(entry)) transitions.push(entry);
+        if (!ids.has(entry.parentId)) continue;
+        ids.add(entry.id);
+        found.push(entry);
     }
-    return transitions;
+    return found;
+}
+
+function descendantTransitions(entries: SessionEntry[], anchor: string | null): Transition[] {
+    return descendants(entries, anchor).filter(isTransition);
+}
+
+/** A successful reply from another provider on the branch means the chat was handed off. */
+function hasForeignReply(branch: SessionEntry[]): boolean {
+    return branch.some(entry => entry.type === "message" && entry.message.role === "assistant"
+        && entry.message.stopReason !== "error" && entry.message.stopReason !== "aborted"
+        && entry.message.provider !== PROVIDER_ID);
 }
 
 export function hasHistoryTransition(manager: Manager, state: HistoryState): boolean {
@@ -58,6 +69,26 @@ function canonicalConversation(messages: SessionProjection["messages"], blockIma
     return conversationMessages(blockImages ? converted.map(blockMessageImages) : converted);
 }
 
+/** The conversation Pi sends when no `context` hook changes it. */
+export function currentConversation(manager: Manager, blockImages: boolean): ConversationMessage[] {
+    return canonicalConversation(buildSessionProjection(manager.getEntries(), manager.getLeafId()).messages, blockImages);
+}
+
+/**
+ * The record's anchor and entry are on the active branch, no handoff or branch summary is on it, and no entry
+ * after the anchor lies on another branch. Transitions are proven separately by `proveHistory`.
+ */
+export function isBranchUnchangedSinceRecord(manager: Manager, state: HistoryState): boolean {
+    const branch = manager.getBranch();
+    const anchor = state.record.requestLeafId ?? state.entryId;
+    const anchorIndex = branch.findIndex(entry => entry.id === anchor);
+    const recordIndex = branch.findIndex(entry => entry.id === state.entryId);
+    if (anchorIndex < 0 || recordIndex < 0 || anchorIndex > recordIndex) return false;
+    if (hasForeignReply(branch) || branch.some(entry => entry.type === "branch_summary")) return false;
+    const branchIds = new Set(branch.map(entry => entry.id));
+    return descendants(manager.getEntries(), anchor).every(entry => branchIds.has(entry.id));
+}
+
 /** Verify exactly the failed attempt and its projected results, in the order Pi omits them. */
 function proveOmission(
     projection: SessionProjection,
@@ -75,7 +106,8 @@ function proveOmission(
         if (!isContextOverflow(attempt) && !isRetryableAssistantError(attempt)) changed();
     } else if (attempt.stopReason === "length") {
         const prefix = canonicalConversation(projected.slice(0, index + 1).map(({ message }) => message), blockImages);
-        if (prefix.length !== record.seen.count || !matchesCheckpoint(prefix, record.seen)) changed();
+        const seen = record.rawSeen ?? record.seen;
+        if (prefix.length !== seen.count || !matchesCheckpoint(prefix, seen)) changed();
     } else changed();
 
     const calls = new Set(attempt.content.flatMap(block => block.type === "toolCall" ? [block.id] : []));
@@ -107,9 +139,7 @@ export function proveHistory(manager: Manager, state: HistoryState, blockImages:
     const anchorIndex = branch.findIndex(entry => entry.id === anchor);
     const recordIndex = branch.findIndex(entry => entry.id === entryId);
     if (anchorIndex < 0 || anchorIndex > recordIndex) changed();
-    if (branch.some(entry => entry.type === "message" && entry.message.role === "assistant"
-        && entry.message.stopReason !== "error" && entry.message.stopReason !== "aborted"
-        && entry.message.provider !== PROVIDER_ID)) throw new Error(HANDOFF);
+    if (hasForeignReply(branch)) throw new Error(HANDOFF);
     if (branch.some(entry => entry.type === "branch_summary")) changed();
     const branchIds = new Set(branch.map(entry => entry.id));
     if (descendantTransitions(entries, anchor).some(entry => !branchIds.has(entry.id))) changed();
@@ -120,8 +150,10 @@ export function proveHistory(manager: Manager, state: HistoryState, blockImages:
     const project = (leaf: string | null) => buildSessionProjection(entries, leaf);
     const conversationAt = (leaf: string | null) => canonicalConversation(project(leaf).messages, blockImages);
     const previous = conversationAt(first ? first.parentId : manager.getLeafId());
-    matchContinuation(previous, record, false);
-    if (record.failed && !matchesCheckpoint(previous, record.seen)) changed();
+    // Structural edits are proven against the raw Pi branch, not the transcript a context hook sent.
+    const rawRecord = record.rawSeen ? { ...record, seen: record.rawSeen, failed: false } : record;
+    matchContinuation(previous, rawRecord, false);
+    if (record.failed && !matchesCheckpoint(previous, rawRecord.seen)) changed();
 
     let replayHistoryCount: number | undefined;
     let crossedBoundary = false;

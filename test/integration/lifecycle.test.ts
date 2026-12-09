@@ -64,6 +64,15 @@ test("provider guidance distinguishes Pi compaction from unsupported standalone 
     assert.doesNotMatch(limitations, /^- [^\n]*(?:\bcompaction\b|\/compact\b)/im);
 });
 
+test("provider limitations describe context-hook edits as a rebuild instead of unsupported history", async () => {
+    const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8");
+    const limitations = readme.split("\n## Limitations\n")[1]?.split("\n## ")[0];
+    assert.ok(limitations);
+    assert.doesNotMatch(limitations, /edited history/i);
+    assert.match(limitations, /^- [^\n]*`\/tree` navigation[^\n]*`\/new`/im);
+    assert.match(limitations, /^- [^\n]*`context` hook[^\n]*new saved Claude session[^\n]*replay checkpoint/im);
+});
+
 test("a standalone call during an active chat leaves the chat's state untouched", async (t) => {
     const { fake, host, chat } = await startPi(t);
     await chat.ask("first");

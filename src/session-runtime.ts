@@ -10,7 +10,9 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { deadline } from "./async.js";
 import { startClaudeSession, type ClaudeSession } from "./claude-session.js";
 import { IDLE_STOP_MS, INTERRUPT_TIMEOUT_MS, STARTUP_TIMEOUT_MS, TOOL_SERVER_NAME } from "./constants.js";
-import { hasDescendantCompaction, hasHistoryTransition, proveHistory } from "./continuation-history.js";
+import {
+    currentConversation, hasDescendantCompaction, hasHistoryTransition, isBranchUnchangedSinceRecord, proveHistory,
+} from "./continuation-history.js";
 import { ClaudeStreamConverter } from "./converter.js";
 import { ExtraUsageTracker, type ExtraUsageGuard } from "./extra-usage.js";
 import { ChildLauncher, childEnv, type ClaudeIO } from "./io.js";
@@ -29,7 +31,7 @@ import { createPendingTools, type PendingTools } from "./tools/pending.js";
 import { toCallToolResult } from "./tools/results.js";
 import { createToolHooks, createToolServer } from "./tools/server.js";
 import {
-    matchContinuation, prefixHash, renderInput, renderPlain, sameConversation,
+    continuesCheckpoint, editedReplayBoundary, matchContinuation, matchesCheckpoint, prefixHash, renderInput, renderPlain, sameConversation,
     type ContentBlock, type ContinuationPlan, type ConversationMessage,
 } from "./transcript.js";
 import { errorMessage, isObject } from "./values.js";
@@ -103,12 +105,25 @@ interface PreparedTurn {
     login: RequestLogin;
     state: RecordState;
     requestLeafId: string | null;
+    raw: ConversationMessage[];
 }
 
 const EMPTY: Checkpoint = { count: 0, hash: "" };
 
 function checkpoint(messages: readonly ConversationMessage[]): Checkpoint {
-    return { count: messages.length, hash: prefixHash(messages, messages.length) };
+    return { count: messages.length, hash: prefixHash(messages, messages.length), contentHash: prefixHash(messages, messages.length, true) };
+}
+
+function editedPlan(record: ContinuationRecord, conversation: readonly ConversationMessage[], projected: readonly ConversationMessage[]): ContinuationPlan {
+    return { record, good: EMPTY, unseen: [...conversation], rollback: false, editedReplayCount: editedReplayBoundary(conversation, projected) };
+}
+
+function continuesNativeConversation(conversation: readonly ConversationMessage[], projected: readonly ConversationMessage[], record: ContinuationRecord): boolean {
+    if (!continuesCheckpoint(conversation, record)) return false;
+    const base = record.failed ? record.good : record.seen;
+    // Old records lack content hashes. Check the prefix against Pi when it still matches the legacy checkpoint.
+    return base.contentHash !== undefined || !matchesCheckpoint(projected, base)
+        || sameConversation(conversation.slice(0, base.count), projected.slice(0, base.count));
 }
 
 /** A replacement payload must keep the original's form: content blocks and results for the same tool calls. */
@@ -404,12 +419,13 @@ export class SessionRuntime {
         if (this.live && this.live.accountKey !== identity.accountKey) await this.stopLive();
         this.requireUnblocked(identity.accountKey);
         const state = readRecord(this.deps.sessionManager);
-        const plan = this.plan(request.conversation, state, identity.accountKey);
-        const recheck = plan.transition && (() => {
+        const raw = currentConversation(this.deps.sessionManager, this.deps.getBlockImages());
+        const plan = this.plan(request.conversation, raw, state, identity.accountKey);
+        const recheck = (plan.transition || plan.editedReplayCount !== undefined) ? () => {
             request.signal?.throwIfAborted();
             this.requireUnblocked(identity.accountKey);
-            this.requireCurrentHistory(requestLeafId, state, identity.accountKey);
-        });
+            this.recheckHistory(requestLeafId, state, plan, identity.accountKey);
+        } : undefined;
         if (recheck && !identity.email) throw new Error(ACCOUNT_CHANGED);
         const live = await this.ensureLive(request, plan, login, recheck);
         if (live.model !== request.model.id) {
@@ -420,7 +436,7 @@ export class SessionRuntime {
             await live.session.setEffort(request.effort);
             live.effort = request.effort;
         }
-        return { live, plan, login, state, requestLeafId };
+        return { live, plan, login, state, requestLeafId, raw };
     }
 
     private async readRequestLogin(signal?: AbortSignal): Promise<RequestLogin> {
@@ -453,6 +469,7 @@ export class SessionRuntime {
 
     private plan(
         conversation: readonly ConversationMessage[],
+        raw: readonly ConversationMessage[],
         state: ReturnType<typeof readRecord>,
         accountKey: string,
     ): ContinuationPlan {
@@ -463,14 +480,24 @@ export class SessionRuntime {
             return { good: EMPTY, unseen: [...conversation], rollback: false };
         }
         const manager = this.deps.sessionManager;
-        if (state.entryId && hasHistoryTransition(manager, { record, entryId: state.entryId })) {
-            const proof = proveHistory(manager, { record, entryId: state.entryId }, this.deps.getBlockImages());
-            if (!sameConversation(conversation, proof.conversation)) throw new Error(HISTORY_CHANGED);
-            const transition = { replayHistoryCount: proof.replayHistoryCount };
-            if (transition.replayHistoryCount !== undefined) {
-                return { record, good: EMPTY, unseen: proof.conversation, rollback: false, transition };
+        const history = state.entryId && { record, entryId: state.entryId };
+        if (history && hasHistoryTransition(manager, history)) {
+            const transition = proveHistory(manager, history, this.deps.getBlockImages());
+            const { replayHistoryCount, conversation: projected } = transition;
+            const appliesEdit = !sameConversation(conversation, projected);
+            if (appliesEdit && !isBranchUnchangedSinceRecord(manager, history)) throw new Error(HISTORY_CHANGED);
+            if (replayHistoryCount === undefined && (continuesNativeConversation(conversation, projected, record) || (!appliesEdit && !record.rawSeen))) {
+                return { ...matchContinuation(conversation, record, true), transition };
             }
-            return { ...matchContinuation(conversation, record, true), transition };
+            if (replayHistoryCount !== undefined && !appliesEdit) {
+                return { record, good: EMPTY, unseen: projected, rollback: false, transition };
+            }
+            if (isBranchUnchangedSinceRecord(manager, history)) return { ...editedPlan(record, conversation, projected), transition };
+            throw new Error(HISTORY_CHANGED);
+        }
+        if (history && !continuesNativeConversation(conversation, raw, record) && isBranchUnchangedSinceRecord(manager, history)) {
+            const restoresRaw = record.rawSeen && matchesCheckpoint(raw, record.rawSeen);
+            if (restoresRaw || !sameConversation(conversation, raw)) return editedPlan(record, conversation, raw);
         }
         return matchContinuation(conversation, record, true);
     }
@@ -486,7 +513,7 @@ export class SessionRuntime {
         return record;
     }
 
-    private requireCurrentHistory(leafId: string | null, prepared: RecordState, accountKey: string): ReturnType<typeof proveHistory> {
+    private requireCurrentRecord(leafId: string | null, prepared: RecordState, accountKey: string) {
         const manager = this.deps.sessionManager;
         if (manager.getLeafId() !== leafId) throw new Error(HISTORY_CHANGED);
         const current = readRecord(manager);
@@ -494,7 +521,23 @@ export class SessionRuntime {
         if (!record || !current.entryId || current.entryId !== prepared.entryId || current.latestEntryId !== prepared.latestEntryId) {
             throw new Error(HISTORY_CHANGED);
         }
-        return proveHistory(manager, { record, entryId: current.entryId }, this.deps.getBlockImages());
+        return { record, entryId: current.entryId };
+    }
+
+    private requireCurrentHistory(leafId: string | null, prepared: RecordState, accountKey: string): ReturnType<typeof proveHistory> {
+        return proveHistory(this.deps.sessionManager, this.requireCurrentRecord(leafId, prepared, accountKey), this.deps.getBlockImages());
+    }
+
+    private recheckHistory(leafId: string | null, state: RecordState, plan: ContinuationPlan, accountKey: string): void {
+        const manager = this.deps.sessionManager;
+        const history = this.requireCurrentRecord(leafId, state, accountKey);
+        if (plan.editedReplayCount !== undefined && (!isBranchUnchangedSinceRecord(manager, history)
+            || (!plan.transition && hasHistoryTransition(manager, history)))) throw new Error(HISTORY_CHANGED);
+        if (plan.transition) {
+            const proof = proveHistory(manager, history, this.deps.getBlockImages());
+            if (proof.replayHistoryCount !== plan.transition.replayHistoryCount
+                || !sameConversation(proof.conversation, plan.transition.conversation)) throw new Error(HISTORY_CHANGED);
+        }
     }
 
     private async requireSourceTranscript(record: ContinuationRecord, signal?: AbortSignal, allowLive = false): Promise<void> {
@@ -523,7 +566,7 @@ export class SessionRuntime {
             .update(JSON.stringify([request.systemPrompt, request.tools.map(toToolDeclaration), request.thinking]))
             .digest("hex");
         const current = this.live;
-        const replay = plan.transition?.replayHistoryCount !== undefined;
+        const replay = plan.transition?.replayHistoryCount !== undefined || plan.editedReplayCount !== undefined;
         if (replay) {
             await this.stopLive(true);
         } else if (current && (current.session.ended || current.launchKey !== launchKey
@@ -563,7 +606,7 @@ export class SessionRuntime {
         };
         await this.requireSessionReady(session, identity.accountKey, request.signal);
         try {
-            if (plan.transition) await this.requireStartupEmail(session, identity);
+            if (plan.transition || plan.editedReplayCount !== undefined) await this.requireStartupEmail(session, identity);
         } catch (error) {
             await session.stop();
             this.requireUnblocked(identity.accountKey);
@@ -607,7 +650,7 @@ export class SessionRuntime {
         conversation: readonly ConversationMessage[],
     ): { sessionId: string } | { resume: string; resumeSessionAt?: string } {
         const { record } = plan;
-        if (!record || plan.transition?.replayHistoryCount !== undefined) return { sessionId: randomUUID() };
+        if (!record || plan.transition?.replayHistoryCount !== undefined || plan.editedReplayCount !== undefined) return { sessionId: randomUUID() };
         if (!plan.rollback) return { resume: record.claudeSessionId };
         if (record.good.claudeMessageId) {
             return { resume: record.claudeSessionId, resumeSessionAt: record.good.claudeMessageId };
@@ -623,16 +666,18 @@ export class SessionRuntime {
         writer: PiStreamWriter,
         prepared: PreparedTurn,
     ): Promise<void> {
-        const { live, plan, login, state, requestLeafId } = prepared;
+        const { live, plan, login, state, requestLeafId, raw } = prepared;
         const { identity } = login;
         const { conversation, tools, signal } = request;
         const revision = Math.max(plan.record?.revision ?? 0, state.latestRevision) + 1;
-        const write = (seen: Checkpoint, failed: boolean, good: GoodCheckpoint = plan.good): void => {
+        const rawInput = (raw.length > 0 || plan.editedReplayCount !== undefined) && !sameConversation(raw, conversation) ? raw : undefined;
+        const write = (seen: Checkpoint, failed: boolean, good: GoodCheckpoint = plan.good, reply?: ConversationMessage): void => {
             // A late billing report must invalidate the checkpoint even while shutdown drains the turn.
             if (this.closed && !failed) return;
             this.deps.writeRecord({
                 version: 1, piSessionId: this.deps.piSessionId, revision, claudeSessionId: live.session.id,
                 accountKey: identity.accountKey, seen, good, failed,
+                ...(rawInput ? { rawSeen: checkpoint(reply ? [...rawInput, reply] : rawInput) } : {}),
                 ...(requestLeafId === null ? {} : { requestLeafId }),
             });
         };
@@ -642,7 +687,7 @@ export class SessionRuntime {
         let aborted = false;
         // Keep the failed checkpoint current even if detection follows this stream's terminal tool boundary.
         const onExtraUsage = () => write(seenAfterInput, true);
-        if (!plan.transition) live.onExtraUsage = onExtraUsage;
+        if (!plan.transition && plan.editedReplayCount === undefined) live.onExtraUsage = onExtraUsage;
         const interrupt = (): void => {
             live.session.interrupt().catch(() => undefined);
         };
@@ -681,8 +726,9 @@ export class SessionRuntime {
                 writer.fail("aborted", ABORTED);
                 await this.drainTurn(live);
             } else if (outcome === "tools") {
-                write(checkpoint([...conversation, writer.output]), false);
-                writer.done("toolUse");
+                const reply = { ...writer.output, stopReason: "toolUse" } as const;
+                write(checkpoint([...conversation, reply]), false, plan.good, reply);
+                writer.done(reply.stopReason);
                 live.waiting = converter.piToolCallIds;
             } else {
                 const failure = converter.failure(outcome);
@@ -691,10 +737,11 @@ export class SessionRuntime {
                     writer.fail("error", failure);
                     await this.stopLive();
                 } else {
-                    const seen = checkpoint([...conversation, writer.output]);
+                    const reply = { ...writer.output, stopReason: outcome.stop_reason === "max_tokens" ? "length" : "stop" } as const;
+                    const seen = checkpoint([...conversation, reply]);
                     const messageId = converter.lastAssistantUuid;
-                    write(seen, false, messageId ? { ...seen, claudeMessageId: messageId } : seen);
-                    writer.done(outcome.stop_reason === "max_tokens" ? "length" : "stop");
+                    write(seen, false, messageId ? { ...seen, claudeMessageId: messageId } : seen, reply);
+                    writer.done(reply.stopReason);
                 }
             }
         } catch (error) {
@@ -722,8 +769,8 @@ export class SessionRuntime {
         prepared: PreparedTurn,
         onExtraUsage: () => void,
     ): Promise<void> {
-        const { live, plan: { unseen, transition, record }, login, state, requestLeafId } = prepared;
-        const replayHistoryCount = transition?.replayHistoryCount;
+        const { live, plan, plan: { unseen, transition, record, editedReplayCount }, login, state, requestLeafId } = prepared;
+        const replayHistoryCount = editedReplayCount ?? transition?.replayHistoryCount;
         let payload: TurnPayload | undefined;
         if (live.waiting) {
             const waiting = live.waiting;
@@ -749,7 +796,7 @@ export class SessionRuntime {
         payload ??= {
             model: request.model.id, effort: request.effort, input: renderInput(unseen, replayHistoryCount), toolResults: [],
         };
-        if (transition && record) {
+        if ((transition || editedReplayCount !== undefined) && record) {
             const replay = replayHistoryCount !== undefined;
             const hookPayload = replay ? structuredClone(payload) : payload;
             const replacement = await request.onPayload?.(hookPayload, request.model);
@@ -759,9 +806,7 @@ export class SessionRuntime {
             await this.requireLoginUnchanged(login, record.accountKey, request.signal);
             request.signal?.throwIfAborted();
             this.requireUnblocked(live.accountKey);
-            const proof = this.requireCurrentHistory(requestLeafId, state, live.accountKey);
-            if (proof.replayHistoryCount !== replayHistoryCount
-                || !sameConversation(proof.conversation, replay ? unseen : request.conversation)) throw new Error(HISTORY_CHANGED);
+            this.recheckHistory(requestLeafId, state, plan, live.accountKey);
             live.session.begin(replay ? payload.input : effective.input, randomUUID());
             live.onExtraUsage = onExtraUsage;
             live.requestLeafId = requestLeafId;

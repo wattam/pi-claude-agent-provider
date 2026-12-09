@@ -70,7 +70,8 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 ## Limitations
 
 - No provider handoff: a chat with history from another provider cannot continue on Claude Agent, and a Claude Agent chat cannot be handed back after another provider replied.
-- Forked and cloned sessions, `/tree` navigation to an earlier branch, and edited history fail with an error that names `/new`.
+- Forked and cloned sessions and `/tree` navigation to an earlier branch fail with an error that names `/new`.
+- A conversation changed by a `context` hook (for example pi-editable-context) on an unchanged Pi branch starts one new saved Claude session. That session receives the whole edited conversation as a replay checkpoint under the same Pi session and account. Claude's prompt cache restarts, and the old Claude transcript is left untouched.
 - Standalone model calls such as automatic session naming, branch and bug-report summaries, and cache warming are not supported.
 - `after_provider_response` is not emitted.
 - A changed system prompt or tool set restarts the Claude Code process on the same Claude session.
