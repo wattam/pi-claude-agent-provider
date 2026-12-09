@@ -186,3 +186,11 @@ test("finishing usage writes deduplicated counts to the Pi message", () => {
     converter.finishUsage();
     assert.deepEqual(counts(writer.output.usage), [12, 30, 3_000, 40, 3_082]);
 });
+
+test("finishing usage prices the served model, not the selected alias", () => {
+    const { writer, converter } = setup();
+    const usage = { input_tokens: 1_000, output_tokens: 1_000 };
+    converter.accept(event({ type: "message_start", message: { id: "msg_1", model: "claude-sonnet-4-6", content: [], usage } }));
+    converter.finishUsage();
+    assert.ok(writer.output.usage.cost.total > 0);
+});

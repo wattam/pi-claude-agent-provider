@@ -23,11 +23,11 @@ Interactive and RPC Pi refresh the catalog in the background. Discovery starts C
 
 ## Metadata fallbacks
 
-| Field          | Value                                                                      |
-|----------------|----------------------------------------------------------------------------|
-| Context window | Claude Code's reported `rawMaxTokens`; 200000 when none is reported        |
-| Output limit   | 32000 for every model; the SDK reports no output limit                     |
-| Cost           | 0; usage is covered by the subscription, so no API-price estimate is shown |
+| Field          | Value                                                                                               |
+|----------------|-----------------------------------------------------------------------------------------------------|
+| Context window | Claude Code's reported `rawMaxTokens`; 200000 when none is reported                                 |
+| Output limit   | 32000 for every model; the SDK reports no output limit                                              |
+| Cost           | API-price estimate at Pi's Anthropic list price for the served model; 0 when Pi has no price for it |
 
 ## Thinking levels
 

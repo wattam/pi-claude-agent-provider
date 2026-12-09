@@ -89,7 +89,7 @@ export class ClaudeStreamConverter {
     }
 
     finishUsage(): void {
-        this.usage.apply(this.model, this.writer.output.usage);
+        this.usage.apply(this.writer.output.responseModel ?? this.model.id, this.writer.output.usage);
     }
 
     private streamEvent(event: StreamEvent): void {

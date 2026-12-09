@@ -1,5 +1,6 @@
 import type { NonNullableUsage, SDKAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
 import { calculateCost, type Api, type Model, type Usage } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 
 type BetaUsage = SDKAssistantMessage["message"]["usage"];
 
@@ -38,6 +39,14 @@ function merge(current: Counters, report: UsageReport): Counters {
     };
 }
 
+let listPrices: Map<string, Model<Api>> | undefined;
+
+/** Pi's Anthropic API model for a served model ID, which carries its list prices; undefined when Pi has none. */
+function listPriced(modelId: string): Model<Api> | undefined {
+    listPrices ??= new Map(getBuiltinModels("anthropic").map(model => [model.id, model]));
+    return listPrices.get(modelId);
+}
+
 const EMPTY: Counters = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 
 /**
@@ -59,7 +68,8 @@ export class UsageTracker {
         if (this.messages.size === 0) this.fallback = merge(EMPTY, usage as UsageReport);
     }
 
-    apply(model: Model<Api>, target: Usage): void {
+    /** Writes the counts to `target` and prices them at the Anthropic API list price of `modelId`, the served model. */
+    apply(modelId: string, target: Usage): void {
         const all = this.messages.size > 0 ? [...this.messages.values()] : this.fallback ? [this.fallback] : [];
         const last = (this.last ? this.messages.get(this.last) : undefined) ?? this.fallback ?? EMPTY;
         target.input = last.input;
@@ -71,7 +81,8 @@ export class UsageTracker {
             target.reasoning = all.reduce((sum, counters) => sum + (counters.reasoning ?? 0), 0);
         }
         target.totalTokens = target.input + target.output + target.cacheRead + target.cacheWrite;
-        // Catalog cost is zero: the subscription covers usage, so this is never an API-price charge.
-        target.cost = calculateCost(model, target);
+        // An API-price estimate: the subscription covers the usage. Unpriced models keep a zero cost.
+        const priced = listPriced(modelId);
+        if (priced) target.cost = calculateCost(priced, target);
     }
 }
