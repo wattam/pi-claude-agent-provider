@@ -38,13 +38,13 @@
     },
     "devDependencies": {
         "@anthropic-ai/sdk": "1.19.0",
-        "@types/node": "22.20.7",
-        "typescript": "6.0.3"
+        "@types/node": "22.20.8"
     },
     "scripts": {
         "link:host": "node scripts/link-host.mjs",
-        "typecheck": "tsc -p tsconfig.json --noEmit",
-        "build:test": "tsc -p tsconfig.test.json",
+        "tsc": "npx --yes --include=optional --package typescript@7.0.2 -- tsc",
+        "typecheck": "npm run -s tsc -- -p tsconfig.json --noEmit",
+        "build:test": "npm run -s tsc -- -p tsconfig.test.json",
         "test": "npm run build:test && node scripts/run-tests.mjs all",
         "test:unit": "npm run build:test && node scripts/run-tests.mjs unit",
         "test:integration": "npm run build:test && node scripts/run-tests.mjs integration"

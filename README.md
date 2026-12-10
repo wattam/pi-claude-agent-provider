@@ -90,4 +90,4 @@ npm test
 
 For a checkout outside the managed Pi extensions directory, set `PI_HOST_NODE_MODULES` to your Pi release's `node_modules` directory before linking. `npm ci` and `npm install` remove the links; run `npm run link:host` again after either, and after updating Pi.
 
-The repository's `.npmrc` skips optional dependencies, including the SDK's bundled Claude Code binary, and leaves Pi's host peers to `link:host`. Development uses TypeScript 6 because TypeScript 7 needs an optional native compiler binary.
+The repository's `.npmrc` skips optional dependencies, including the SDK's bundled Claude Code binary, and leaves Pi's host peers to `link:host`. TypeScript 7 ships its compiler as an optional native binary, so `npm run tsc` runs a pinned TypeScript through `npx --include=optional` instead of installing it as a dev dependency.
