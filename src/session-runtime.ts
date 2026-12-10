@@ -142,6 +142,8 @@ function isPayloadLike(value: unknown, original: TurnPayload): value is TurnPayl
  */
 export class SessionRuntime {
     private live: Live | undefined;
+    /** Parked tool calls interrupted to replace the Claude Code process; their results arrive in the next checkpoint. */
+    private restartedToolCalls: readonly string[] = [];
     private queue: Promise<void> = Promise.resolve();
     private idle: ReturnType<typeof setTimeout> | undefined;
     private closed = false;
@@ -184,6 +186,7 @@ export class SessionRuntime {
     /** Retires a superseded chat or interrupts a parked turn whose results Pi did not deliver. */
     settle(): Promise<void> {
         return this.exclusive(async () => {
+            this.restartedToolCalls = [];
             if (!this.live) return;
             await this.retireSupersededTurn();
             if (this.live) this.armIdle();
@@ -576,6 +579,8 @@ export class SessionRuntime {
             await this.stopLive(true);
         } else if (current && (current.session.ended || current.launchKey !== launchKey
             || current.session.id !== plan.record?.claudeSessionId || plan.rollback)) {
+            // The interrupt makes Claude Code record the parked calls as rejected by the user.
+            if (current.waiting) this.restartedToolCalls = current.waiting;
             await this.retireSupersededTurn();
             await this.stopLive();
         }
@@ -776,6 +781,9 @@ export class SessionRuntime {
     ): Promise<void> {
         const { live, plan, plan: { unseen, transition, record, editedReplayCount }, login, state, requestLeafId } = prepared;
         const replayHistoryCount = editedReplayCount ?? transition?.replayHistoryCount;
+        const restartedToolCalls = this.restartedToolCalls;
+        this.restartedToolCalls = [];
+        const restarted = unseen.some(message => message.role === "toolResult" && restartedToolCalls.includes(message.toolCallId));
         let payload: TurnPayload | undefined;
         if (live.waiting) {
             const waiting = live.waiting;
@@ -799,7 +807,7 @@ export class SessionRuntime {
             }
         }
         payload ??= {
-            model: request.model.id, effort: request.effort, input: renderInput(unseen, replayHistoryCount), toolResults: [],
+            model: request.model.id, effort: request.effort, input: renderInput(unseen, replayHistoryCount, restarted), toolResults: [],
         };
         if ((transition || editedReplayCount !== undefined) && record) {
             const replay = replayHistoryCount !== undefined;

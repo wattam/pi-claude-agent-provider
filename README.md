@@ -74,7 +74,7 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 - A conversation changed by a `context` hook (for example pi-editable-context) on an unchanged Pi branch starts one new saved Claude session. That session receives the whole edited conversation as a replay checkpoint under the same Pi session and account. Claude's prompt cache restarts, and the old Claude transcript is left untouched.
 - Standalone model calls such as automatic session naming, branch and bug-report summaries, and cache warming are not supported. Neither are model calls a tool makes while it runs, such as pi-web-access page answers; configure such tools to use a model from another provider.
 - `after_provider_response` is not emitted.
-- A changed system prompt or tool set restarts the Claude Code process on the same Claude session.
+- A changed system prompt or tool set restarts the Claude Code process on the same Claude session. A turn waiting on Pi tools, such as `load_tools`, is interrupted, and Claude Code records its calls as rejected by the user. The tool results reach the restarted session with a note that the interruption came from the restart.
 - Pi's `model` prompt section is not sent to Claude Code, so switching Claude models keeps the live session. Claude does not see its model name in the prompt.
 - On Claude Code 2.1.328 or later, the provider disables automatic resumption of tool calls deferred by a Claude Code hook. Pi owns tool execution.
 

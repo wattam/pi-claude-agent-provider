@@ -19,6 +19,9 @@ const CHECKPOINT_OPEN = "<conversation-checkpoint>\nThe following is conversatio
 const REPLAY_OPEN = "<conversation-checkpoint>\nThe following is prior Pi conversation. Continue the pending Pi turn "
     + "from this context and any user messages that follow. Do not repeat completed tool calls.";
 const CHECKPOINT_CLOSE = "</conversation-checkpoint>";
+const RESTART_NOTE = "Pi restarted Claude Code while Pi ran your pending tool calls, for example to apply a changed system "
+    + "prompt or tool set. A tool rejection or interruption recorded before this checkpoint came from that restart, not from "
+    + "the user. The tools ran in Pi; their results follow.";
 
 /**
  * Pi's current system prompt without its `model` section. That section names the model and changes on every model
@@ -231,14 +234,15 @@ function historyBlocks(message: ConversationMessage): ContentBlock[] {
 
 /**
  * Input for a new native turn. History the native session has not seen is wrapped in one checkpoint, because
- * Claude cannot be given earlier turns; the trailing user messages follow as plain input.
+ * Claude cannot be given earlier turns; the trailing user messages follow as plain input. `restarted` notes that Pi
+ * interrupted a turn parked on tool calls to replace Claude Code, so Claude does not read the interruption as the user's.
  */
-export function renderInput(unseen: readonly ConversationMessage[], replayHistoryCount?: number): ContentBlock[] {
+export function renderInput(unseen: readonly ConversationMessage[], replayHistoryCount?: number, restarted = false): ContentBlock[] {
     const end = Math.max(unseen.findLastIndex(message => message.role !== "user") + 1, replayHistoryCount ?? 0);
     const blocks: ContentBlock[] = [];
     if (end > 0 || replayHistoryCount !== undefined) {
         const open = replayHistoryCount === undefined ? CHECKPOINT_OPEN : REPLAY_OPEN;
-        blocks.push(text(open), ...unseen.slice(0, end).flatMap(historyBlocks), text(CHECKPOINT_CLOSE));
+        blocks.push(text(open), ...(restarted ? [text(RESTART_NOTE)] : []), ...unseen.slice(0, end).flatMap(historyBlocks), text(CHECKPOINT_CLOSE));
     }
     blocks.push(...renderPlain(unseen.slice(end) as UserMessage[]));
     return blocks;

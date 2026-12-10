@@ -9,7 +9,7 @@ import {
 } from "../../src/messages.js";
 import { startCompactionPi, userText } from "../fixtures/compaction-pi.js";
 import { ACCOUNT_A, ACCOUNT_B } from "../fixtures/fake-claude.js";
-import { Chat, CWD, eventually, PiHost, startPi, textOf, toolCallsOf } from "../fixtures/pi-host.js";
+import { BASH_TOOL, Chat, CWD, eventually, PiHost, startPi, textOf, toolCallsOf } from "../fixtures/pi-host.js";
 
 const texts = (content: unknown): string[] =>
     (content as { type: string; text?: string }[])
@@ -151,6 +151,27 @@ test("a prompt or tool change restarts Claude Code on the same session with the 
     assert.equal(fake.sessionProcesses.length, 3);
     assert.equal(toolRestart?.flags.get("resume"), sessionId);
     assert.equal(toolRestart?.initialize?.sdkMcpServers, undefined);
+});
+
+test("a tool change while a tool runs restarts Claude Code and tells Claude the interruption was not the user's", async (t) => {
+    const { fake, chat } = await startPi(t);
+    fake.onTurn = async (turn) => {
+        if (turn.text === "load the web tools") await turn.callTool("read", { path: "tools.json" });
+        else await turn.reply("continued");
+    };
+    const first = await chat.ask("load the web tools");
+    const [call] = toolCallsOf(first.message);
+    const [parked] = fake.sessionProcesses;
+    chat.tools = [...chat.tools, BASH_TOOL];
+    const next = await chat.toolResult(call, "loaded").send();
+    assert.equal(textOf(next.message), "continued");
+    assert.equal(parked.requests("interrupt").length, 1);
+    assert.equal(fake.sessionProcesses.length, 2);
+    const resumed = fake.sessionProcesses[1];
+    assert.equal(resumed.flags.get("resume"), parked.sessionId);
+    const input = texts(resumed.userMessages[0].message.content).join("\n");
+    assert.match(input, /Pi restarted Claude Code[^\n]*not from the user/);
+    assert.match(input, /"output":"loaded"/);
 });
 
 test("separate Pi sessions use separate Claude sessions and never see each other's prompts", async (t) => {

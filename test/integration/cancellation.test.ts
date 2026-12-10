@@ -100,6 +100,7 @@ test("settling the agent interrupts a parked tool turn without executing the too
     assert.equal(fake.processes.length, 1);
     assert.equal(child.turns.length, 2);
     assert.match(child.turns[1].text, /Tool execution was aborted[\s\S]*try something else/);
+    assert.doesNotMatch(child.turns[1].text, /Pi restarted Claude Code/);
 });
 
 test("settling with no parked turn sends no interrupt", async (t) => {
