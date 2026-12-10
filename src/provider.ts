@@ -108,7 +108,9 @@ function streamClaudeAgent(
                 }, writer);
                 return;
             }
-            if (options.sessionId !== active.piSessionId || options.signal !== active.getChatSignal()) throw new Error(STANDALONE);
+            // A tool's model call can carry the chat's session ID and signal. It arrives while the chat's tool calls lack results.
+            if (options.sessionId !== active.piSessionId || options.signal !== active.getChatSignal()
+                || active.runtime.awaitsToolResults()) throw new Error(STANDALONE);
             await active.runtime.run({
                 model,
                 effort,

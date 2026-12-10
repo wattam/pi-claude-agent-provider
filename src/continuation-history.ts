@@ -75,6 +75,23 @@ export function currentConversation(manager: Manager, blockImages: boolean): Con
 }
 
 /**
+ * True while Pi runs the latest reply's tools: the reply's tool calls lack results and no other message followed.
+ * Pi sends the next chat request only after every result, so a request now comes from a running tool.
+ */
+export function awaitsToolResults(manager: Manager): boolean {
+    const conversation = currentConversation(manager, false);
+    const index = conversation.findLastIndex(message => message.role === "assistant");
+    const reply = conversation[index];
+    if (reply?.role !== "assistant" || reply.stopReason !== "toolUse") return false;
+    const answered = new Set<string>();
+    for (const message of conversation.slice(index + 1)) {
+        if (message.role !== "toolResult") return false;
+        answered.add(message.toolCallId);
+    }
+    return reply.content.some(block => block.type === "toolCall" && !answered.has(block.id));
+}
+
+/**
  * The record's anchor and entry are on the active branch, no handoff or branch summary is on it, and no entry
  * after the anchor lies on another branch. Transitions are proven separately by `proveHistory`.
  */

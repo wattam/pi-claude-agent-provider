@@ -11,7 +11,7 @@ import { deadline } from "./async.js";
 import { startClaudeSession, type ClaudeSession } from "./claude-session.js";
 import { IDLE_STOP_MS, INTERRUPT_TIMEOUT_MS, STARTUP_TIMEOUT_MS, TOOL_SERVER_NAME } from "./constants.js";
 import {
-    currentConversation, hasDescendantCompaction, hasHistoryTransition, isBranchUnchangedSinceRecord, proveHistory,
+    awaitsToolResults, currentConversation, hasDescendantCompaction, hasHistoryTransition, isBranchUnchangedSinceRecord, proveHistory,
 } from "./continuation-history.js";
 import { ClaudeStreamConverter } from "./converter.js";
 import { ExtraUsageTracker, type ExtraUsageGuard } from "./extra-usage.js";
@@ -152,6 +152,11 @@ export class SessionRuntime {
 
     run(request: TurnRequest, writer: PiStreamWriter): Promise<void> {
         return this.runSerialized(() => this.turn(request, writer));
+    }
+
+    /** True while Pi runs the chat's tools. A request now comes from a tool, not from Pi's agent loop. */
+    awaitsToolResults(): boolean {
+        return awaitsToolResults(this.deps.sessionManager);
     }
 
     runSummary(request: SummaryRequest, writer: PiStreamWriter): Promise<void> {

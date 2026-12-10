@@ -10,7 +10,7 @@ export const STARTUP_TIMEOUT = "Claude Code did not start within 30 seconds. Che
 export const BRIDGE_FAILED = "The Pi tool bridge did not connect to Claude Code; the request was stopped without "
     + "fallback tools.";
 export const STANDALONE = "Claude Agent serves the active Pi chat and its Pi compaction. Standalone model calls "
-    + "(session naming, branch and bug-report summaries, cache warming) are not supported.";
+    + "(session naming, branch and bug-report summaries, cache warming, model calls from tools) are not supported.";
 export const HANDOFF = "This chat has history from another provider. Claude Agent cannot take over an existing "
     + "conversation; start a new session with /new and select a Claude Agent model.";
 export const HISTORY_CHANGED = "This chat's history no longer matches its Claude Agent session (provider switch or "

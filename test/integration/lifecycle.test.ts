@@ -6,7 +6,7 @@ import { IDLE_STOP_MS } from "../../src/constants.js";
 import { STANDALONE_MESSAGE } from "../fixtures/compaction-pi.js";
 import { FakeClaude } from "../fixtures/fake-claude.js";
 import {
-    captureTimers, eventually, PiHost, SONNET, startPi, terminalEvents, toolCallsOf,
+    captureTimers, eventually, PiHost, SONNET, startPi, terminalEvents, textOf, toolCallsOf,
 } from "../fixtures/pi-host.js";
 
 test("the factory registers one Claude Agent provider without starting processes or timers", (t) => {
@@ -86,6 +86,37 @@ test("a standalone call during an active chat leaves the chat's state untouched"
     assert.equal(fake.userMessages.length, 1);
     const next = await chat.ask("second");
     assert.equal(next.message.stopReason, "stop");
+    assert.equal(fake.sessionProcesses.length, 1);
+});
+
+test("a model call made by a running tool is refused and the chat continues with the tool's result", async (t) => {
+    const { fake, host, chat } = await startPi(t);
+    fake.onTurn = async (turn) => {
+        await turn.callTool("read", { path: "page.html" });
+        await turn.reply("answered from the result");
+    };
+    // Pi saves each message on the branch before it sends the next request.
+    const save = () => { host.sessionManager.appendMessage(chat.messages.at(-1)!); };
+    chat.user("fetch the page");
+    save();
+    const first = await chat.send();
+    save();
+    const [call] = toolCallsOf(first.message);
+    const records = host.records.length;
+    // A tool such as pi-web-access's page answer calls the chat's model with the chat's session ID and signal.
+    const nested = normalizeContext({ systemPrompt: "Answer from the page", messages: [
+        { role: "user", content: "Question: what does the page say?", timestamp: 1 },
+    ] });
+    const message = await host.provider.streamSimple(SONNET, nested, {
+        sessionId: host.sessionManager.getSessionId(), signal: host.chatSignal, cacheRetention: "none",
+    }).result();
+    assert.equal(message.errorMessage, STANDALONE_MESSAGE);
+    assert.equal(host.records.length, records);
+    chat.toolResult(call, "page text");
+    save();
+    const next = await chat.send();
+    assert.equal(next.message.stopReason, "stop");
+    assert.equal(textOf(next.message), "answered from the result");
     assert.equal(fake.sessionProcesses.length, 1);
 });
 

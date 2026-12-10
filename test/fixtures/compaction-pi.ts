@@ -20,7 +20,8 @@ export const RECENT = "Verify the recent tests.";
 export const FOCUS = "Focus on the deployment target";
 export const SUMMARY_USAGE = { input_tokens: 47, output_tokens: 13 };
 export const STANDALONE_MESSAGE = "Claude Agent serves the active Pi chat and its Pi compaction. "
-    + "Standalone model calls (session naming, branch and bug-report summaries, cache warming) are not supported.";
+    + "Standalone model calls (session naming, branch and bug-report summaries, cache warming, model calls from tools) "
+    + "are not supported.";
 
 export async function summarize(turn: FakeTurn, text = SUMMARY): Promise<void> {
     await turn.reply(text, { usage: SUMMARY_USAGE });
