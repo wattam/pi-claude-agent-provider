@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type {
-    AssistantMessage, ImageContent, Message, TextContent, ToolResultMessage, UserMessage,
+import {
+    getCurrentSystemMessage, getSystemMessageText,
+    type AssistantMessage, type ImageContent, type Message, type TextContent, type ToolResultMessage, type UserMessage,
 } from "@earendil-works/pi-ai";
 import { PROVIDER_ID } from "./constants.js";
 import { HANDOFF, HISTORY_CHANGED, NO_NEW_INPUT, unsupportedImage } from "./messages.js";
@@ -18,6 +19,17 @@ const CHECKPOINT_OPEN = "<conversation-checkpoint>\nThe following is conversatio
 const REPLAY_OPEN = "<conversation-checkpoint>\nThe following is prior Pi conversation. Continue the pending Pi turn "
     + "from this context and any user messages that follow. Do not repeat completed tool calls.";
 const CHECKPOINT_CLOSE = "</conversation-checkpoint>";
+
+/**
+ * Pi's current system prompt without its `model` section. That section names the model and changes on every model
+ * switch; keeping it would restart Claude Code instead of switching the live session.
+ */
+export function claudeSystemPrompt(messages: readonly Message[]): string {
+    const message = getCurrentSystemMessage(messages);
+    if (!message) return "";
+    const { model: _model, ...sections } = message.sections ?? {};
+    return getSystemMessageText({ ...message, sections });
+}
 
 /** Messages the native session can represent: no system messages and no failed or aborted replies. */
 export function conversationMessages(messages: readonly Message[]): ConversationMessage[] {

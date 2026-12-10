@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import {
-    createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools, type Api,
+    createAssistantMessageEventStream, getCurrentTools, type Api,
     type AssistantMessageEventStream, type AuthResult, type Model, type Provider, type ProviderHeaders, type SimpleStreamOptions, type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { discoverCatalog, restoreStored, toPiModel } from "./catalog.js";
@@ -11,7 +11,7 @@ import { STANDALONE } from "./messages.js";
 import { withProbe } from "./probe.js";
 import type { SessionRuntime } from "./session-runtime.js";
 import { PiStreamWriter } from "./stream-writer.js";
-import { conversationMessages } from "./transcript.js";
+import { claudeSystemPrompt, conversationMessages } from "./transcript.js";
 import { errorMessage } from "./values.js";
 
 const DISPATCH_HEADER = "x-pi-claude-agent-compaction-dispatch";
@@ -100,7 +100,7 @@ function streamClaudeAgent(
                     model,
                     effort,
                     thinking,
-                    systemPrompt: getCurrentSystemPrompt(context.messages),
+                    systemPrompt: claudeSystemPrompt(context.messages),
                     prompt,
                     signal: scope.signal,
                     leafId: scope.leafId,
@@ -113,7 +113,7 @@ function streamClaudeAgent(
                 model,
                 effort,
                 thinking,
-                systemPrompt: getCurrentSystemPrompt(context.messages),
+                systemPrompt: claudeSystemPrompt(context.messages),
                 tools: options.toolChoice === "none" ? [] : getCurrentTools(context.messages),
                 conversation: conversationMessages(context.messages),
                 signal: options.signal,

@@ -5,7 +5,7 @@ Registers the Pi provider `claude-agent` (display name `Claude Agent`, API id `c
 ## Requirements
 
 - Linux. The provider does not register on other operating systems. macOS support is unverified.
-- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Validated with Pi 1.9.0, Claude Code 2.1.341, and Agent SDK 0.3.337 using automated tests and live print-mode prompts, including a Pi tool call.
+- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Validated with Pi 1.9.1, Claude Code 2.1.345, and Agent SDK 0.3.337 using automated tests and live print-mode prompts, including a Pi tool call.
 - Claude Code logged in with the Claude subscription login: `claude auth login`.
 - Node.js 22.19.0 or later.
 
@@ -75,6 +75,7 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 - Standalone model calls such as automatic session naming, branch and bug-report summaries, and cache warming are not supported.
 - `after_provider_response` is not emitted.
 - A changed system prompt or tool set restarts the Claude Code process on the same Claude session.
+- Pi's `model` prompt section is not sent to Claude Code, so switching Claude models keeps the live session. Claude does not see its model name in the prompt.
 - On Claude Code 2.1.328 or later, the provider disables automatic resumption of tool calls deferred by a Claude Code hook. Pi owns tool execution.
 
 ## Development

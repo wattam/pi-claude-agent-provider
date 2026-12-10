@@ -7,6 +7,7 @@ import {
     type Model,
     type Provider,
     type SimpleStreamOptions,
+    type SystemMessage,
     type Tool,
     type ToolCall,
     type ToolResultMessage,
@@ -187,8 +188,19 @@ export class Chat {
     }
 
     start(options: SimpleStreamOptions = {}, onEvent?: (event: AssistantMessageEvent) => void): Promise<StreamRun> {
-        const { systemPrompt, tools, messages } = this;
-        const context = normalizeContext({ systemPrompt, tools, messages });
+        const { systemPrompt, tools, messages, model } = this;
+        // Pi sends its prompt as named sections; the `model` section names the request's model and follows switches.
+        const system: SystemMessage = {
+            role: "system",
+            content: "",
+            sections: {
+                preamble: systemPrompt,
+                model: `<model>\nYou are powered by the model ${model.name} (id: ${model.id}, provider: ${model.provider}).\n</model>`,
+            },
+            ...(tools.length ? { toolsAdded: tools } : {}),
+            timestamp: 0,
+        };
+        const context = normalizeContext({ messages: [system, ...messages] });
         const signal = options.signal ?? new AbortController().signal;
         this.host.chatSignal = signal;
         const stream = this.host.provider.streamSimple(this.model, context, {

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getCurrentSystemPrompt, normalizeContext } from "@earendil-works/pi-ai";
 import {
     NOT_INSTALLED, NOT_LOGGED_IN, authStatusFailed, tooOld, unsupportedRoute,
 } from "../../src/messages.js";
@@ -99,10 +98,7 @@ test("Claude Code runs with Pi's full prompt and without its own settings, tools
     assert.equal(child.flags.get("allowedTools"), "mcp__pi__*");
     assert.equal(child.options.command, "/fake/bin/claude");
     assert.equal(child.options.cwd, "/work/project");
-    const expectedPrompt = getCurrentSystemPrompt(normalizeContext({
-        systemPrompt: chat.systemPrompt, tools: chat.tools, messages: [],
-    }).messages);
-    assert.equal(child.systemPrompt, expectedPrompt);
+    assert.equal(child.systemPrompt, chat.systemPrompt);
     assert.match(child.systemPrompt ?? "", /CLAUDE\.md/);
     assert.deepEqual(child.initialize?.sdkMcpServers, ["pi"]);
     assert.deepEqual(Object.keys((child.initialize?.hooks as object | undefined) ?? {}), ["PreToolUse"]);

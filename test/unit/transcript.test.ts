@@ -4,7 +4,7 @@ import type { AssistantMessage, Message, ToolResultMessage, UserMessage, Usage }
 import { unsupportedImage } from "../../src/messages.js";
 import type { ContinuationRecord } from "../../src/record.js";
 import {
-    continuesCheckpoint, conversationMessages, matchesCheckpoint, messageKey, prefixHash, renderInput, renderPlain, sameConversation,
+    claudeSystemPrompt, continuesCheckpoint, conversationMessages, matchesCheckpoint, messageKey, prefixHash, renderInput, renderPlain, sameConversation,
     type ConversationMessage,
 } from "../../src/transcript.js";
 
@@ -35,6 +35,18 @@ test("conversation excludes system messages and failed or aborted assistant repl
         kept[2],
     ];
     assert.deepEqual(conversationMessages(messages), kept);
+});
+
+test("the Claude prompt replays Pi's sections and patches without the model section", () => {
+    const messages: Message[] = [
+        { role: "system", content: "", timestamp: 0, sections: {
+            preamble: "You are Pi.", model: "<model>\nSonnet\n</model>", cwd: "<cwd>\n/work\n</cwd>",
+        } },
+        user("hi"),
+        { role: "system", content: "Later rule.", timestamp: 1, sections: { model: "<model>\nOpus\n</model>", cwd: "<cwd>\n/other\n</cwd>" } },
+    ];
+    assert.equal(claudeSystemPrompt(messages), "Later rule.\n\nYou are Pi.\n\n<cwd>\n/other\n</cwd>");
+    assert.equal(claudeSystemPrompt([user("hi")]), "");
 });
 
 test("message keys are stable for equivalent user content and depend on image bytes", () => {
