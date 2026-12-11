@@ -48,11 +48,12 @@ test("a Claude Code session that reports a non-subscription route is stopped bef
 });
 
 test("an unsupported Claude Code version is stopped before any prompt", async (t) => {
-    for (const version of ["2.1.200", undefined]) {
+    for (const version of ["2.1.200", "2.1.344", undefined]) {
         const { fake, chat } = await startPi(t);
         fake.version = version;
         const run = await chat.ask("hello");
         assert.equal(run.message.errorMessage, tooOld(version));
+        assert.match(run.message.errorMessage ?? "", /2\.1\.345 or later/);
         assert.equal(fake.userMessages.length, 0);
         await eventually(() => fake.running.length === 0);
     }

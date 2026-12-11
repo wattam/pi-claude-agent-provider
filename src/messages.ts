@@ -34,6 +34,8 @@ export const COMPACTION_INCOMPLETE = "Claude Agent did not complete the compacti
 export const COMPACTION_TOOL_CALL = "Claude Agent compaction summary attempted to call a tool.";
 export const INTERRUPT_TIMEOUT = "Claude Code did not finish the interrupted turn within "
     + `${INTERRUPT_TIMEOUT_MS / 1000} seconds`;
+export const TOOLS_NOT_REFRESHED = "Claude Agent: Claude Code did not refresh its tool list within "
+    + `${INTERRUPT_TIMEOUT_MS / 1000} seconds, so newly added Pi tools may be missing until it does.`;
 export const AUTH_EXPIRED = "Claude Code authentication failed or expired. Run `claude auth login` in a terminal, "
     + "then retry.";
 

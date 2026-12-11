@@ -3,33 +3,38 @@ import { createHash } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { ToolListChangedNotificationSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { toToolDeclaration, type Tool, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { piToolName, shortName } from "../../src/tools/names.js";
 import { createPendingTools } from "../../src/tools/pending.js";
 import { toCallToolResult } from "../../src/tools/results.js";
 import { createToolHooks, createToolServer } from "../../src/tools/server.js";
-import { BASH_TOOL, READ_TOOL } from "../fixtures/pi-host.js";
+import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
+import { BASH_TOOL, READ_TOOL, captureTimers, eventually } from "../fixtures/pi-host.js";
 
 const LIMIT = 64 - "mcp__pi__".length;
 const CANCELLED: CallToolResult = { isError: true, content: [{ type: "text", text: "Cancelled by user." }] };
 const OK: CallToolResult = { isError: false, content: [{ type: "text", text: "file body" }] };
 const hash10 = (name: string): string => createHash("sha256").update(name).digest("hex").slice(0, 10);
 
-async function connect(t: TestContext, tools: Tool[]) {
+async function connect(t: TestContext, tools: Tool[], relist = true) {
     const pending = createPendingTools();
-    const config = createToolServer(tools, pending);
+    const toolServer = createToolServer(tools, pending);
+    const { config } = toolServer;
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const server = config.instance as unknown as { connect(transport: unknown): Promise<void>; close(): Promise<void> };
     await server.connect(serverSide);
     const client = new Client({ name: "fixture", version: "0" });
+    if (relist) {
+        client.setNotificationHandler(ToolListChangedNotificationSchema, () => { void client.listTools(); });
+    }
     await client.connect(clientSide);
     t.after(async () => {
         await client.close();
         await server.close();
     });
-    return { config, client, pending };
+    return { config, toolServer, client, pending };
 }
 
 test("valid Pi tool names pass through unchanged", () => {
@@ -140,4 +145,53 @@ test("an MCP tool call waits for Pi's result through the PreToolUse id", async (
 test("an MCP call for a tool Pi did not offer fails without running anything", async (t) => {
     const { client } = await connect(t, [READ_TOOL]);
     await assert.rejects(client.callTool({ name: "bash", arguments: {} }), /unregistered Pi tool: mcp__pi__bash/);
+});
+
+test("updating the tools makes the client list the new set before the update resolves", async (t) => {
+    const { toolServer, client, pending } = await connect(t, [READ_TOOL]);
+    assert.equal(await toolServer.update([READ_TOOL, BASH_TOOL]), true);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(tool => tool.name), ["read", "bash"]);
+    pending.before("toolu_b", "mcp__pi__bash");
+    const call = client.callTool({ name: "bash", arguments: { command: "ls" } });
+    pending.resolve("toolu_b", OK);
+    assert.deepEqual(await call, OK);
+});
+
+test("a removed tool disappears from the list and its calls fail", async (t) => {
+    const { toolServer, client } = await connect(t, [READ_TOOL, BASH_TOOL]);
+    assert.equal(await toolServer.update([READ_TOOL]), true);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(tool => tool.name), ["read"]);
+    await assert.rejects(client.callTool({ name: "bash", arguments: {} }), /unregistered Pi tool: mcp__pi__bash/);
+});
+
+test("an update with an unchanged tool list sends no notification", async (t) => {
+    const { toolServer, client } = await connect(t, [READ_TOOL], false);
+    let count = 0;
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () => { count++; });
+    assert.equal(await toolServer.update([READ_TOOL]), true);
+    assert.equal(count, 0);
+});
+
+test("an update the client never lists resolves false after the timeout", async (t) => {
+    const { toolServer, client } = await connect(t, [READ_TOOL], false);
+    const timers = captureTimers(t, INTERRUPT_TIMEOUT_MS);
+    const update = toolServer.update([READ_TOOL, BASH_TOOL]);
+    await eventually(() => timers.active().length === 1);
+    timers.fire();
+    assert.equal(await update, false);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(tool => tool.name), ["read", "bash"]);
+    assert.equal(await toolServer.update([READ_TOOL, BASH_TOOL]), true);
+    assert.equal(timers.active().length, 0);
+});
+
+test("an aborted update rejects with the abort reason", async (t) => {
+    const { toolServer } = await connect(t, [READ_TOOL], false);
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const update = toolServer.update([READ_TOOL, BASH_TOOL], controller.signal);
+    controller.abort(reason);
+    await assert.rejects(update, reason);
 });

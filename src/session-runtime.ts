@@ -2,8 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { EffortLevel, SDKMessage, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
-    toToolDeclaration, type Api, type Model, type SimpleStreamOptions, type Tool, type ToolResultMessage,
-    type UserMessage,
+    type Api, type Model, type SimpleStreamOptions, type Tool, type ToolResultMessage, type UserMessage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -19,7 +18,7 @@ import { ChildLauncher, childEnv, type ClaudeIO } from "./io.js";
 import { readLoginIdentity, type LoginIdentity } from "./login.js";
 import {
     ABORTED, ACCOUNT_CHANGED, BRIDGE_FAILED, COMPACTION_INCOMPLETE, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD,
-    INVALID_STATE, NOT_INSTALLED, STANDALONE, STARTUP_TIMEOUT, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked,
+    INVALID_STATE, NOT_INSTALLED, STANDALONE, STARTUP_TIMEOUT, TOOLS_NOT_REFRESHED, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked,
     extraUsageStopped, extraUsageWarning, unsupportedRoute,
 } from "./messages.js";
 import { baseOptions, sessionOptions, summaryOptions } from "./query-options.js";
@@ -29,7 +28,7 @@ import { checkSummaryTools, readSummary } from "./summary.js";
 import { piToolName } from "./tools/names.js";
 import { createPendingTools, type PendingTools } from "./tools/pending.js";
 import { toCallToolResult } from "./tools/results.js";
-import { createToolHooks, createToolServer } from "./tools/server.js";
+import { createToolHooks, createToolServer, type ToolServer } from "./tools/server.js";
 import {
     continuesCheckpoint, editedReplayBoundary, matchContinuation, matchesCheckpoint, prefixHash, renderInput, renderPlain, sameConversation,
     type ContentBlock, type ContinuationPlan, type ConversationMessage,
@@ -87,6 +86,8 @@ interface GuardedSession {
 
 interface Live extends GuardedSession {
     pending: PendingTools;
+    /** The `pi` MCP server; absent when the process started without tools. */
+    toolServer?: ToolServer;
     launchKey: string;
     model: string;
     effort?: EffortLevel;
@@ -444,6 +445,7 @@ export class SessionRuntime {
             await live.session.setEffort(request.effort);
             live.effort = request.effort;
         }
+        if (live.toolServer && !await live.toolServer.update(request.tools, request.signal)) this.deps.warn(TOOLS_NOT_REFRESHED);
         return { live, plan, login, state, requestLeafId, raw };
     }
 
@@ -571,7 +573,7 @@ export class SessionRuntime {
         const { io, cwd } = this.deps;
         const { executable, env, identity } = login;
         const launchKey = createHash("sha256")
-            .update(JSON.stringify([request.systemPrompt, request.tools.map(toToolDeclaration), request.thinking]))
+            .update(JSON.stringify([request.systemPrompt, request.tools.length > 0, request.thinking]))
             .digest("hex");
         const current = this.live;
         const replay = plan.transition?.replayHistoryCount !== undefined || plan.editedReplayCount !== undefined;
@@ -603,7 +605,7 @@ export class SessionRuntime {
             thinking: request.thinking,
             systemPrompt: request.systemPrompt,
             hooks: createToolHooks(pending),
-            toolServer,
+            toolServer: toolServer?.config,
             start,
         }), {
             rateLimit: info => this.rateLimit(live, info, () => live.pending.clear()),
@@ -611,7 +613,7 @@ export class SessionRuntime {
         }, launcher);
         // The reader loop reports only from its own task, so `live` must exist before this function awaits again.
         const live: Live = {
-            session, pending, launchKey, accountKey: identity.accountKey, model: request.model.id,
+            session, pending, toolServer, launchKey, accountKey: identity.accountKey, model: request.model.id,
             effort: request.effort, rateLimits: new ExtraUsageTracker(),
         };
         await this.requireSessionReady(session, identity.accountKey, request.signal);

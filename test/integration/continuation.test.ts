@@ -9,7 +9,7 @@ import {
 } from "../../src/messages.js";
 import { startCompactionPi, userText } from "../fixtures/compaction-pi.js";
 import { ACCOUNT_A, ACCOUNT_B } from "../fixtures/fake-claude.js";
-import { BASH_TOOL, Chat, CWD, eventually, PiHost, startPi, textOf, toolCallsOf } from "../fixtures/pi-host.js";
+import { Chat, CWD, eventually, PiHost, startPi, textOf, toolCallsOf } from "../fixtures/pi-host.js";
 
 const texts = (content: unknown): string[] =>
     (content as { type: string; text?: string }[])
@@ -153,7 +153,7 @@ test("a prompt or tool change restarts Claude Code on the same session with the 
     assert.equal(toolRestart?.initialize?.sdkMcpServers, undefined);
 });
 
-test("a tool change while a tool runs restarts Claude Code and tells Claude the interruption was not the user's", async (t) => {
+test("a system prompt change while a tool runs restarts Claude Code and tells Claude the interruption was not the user's", async (t) => {
     const { fake, chat } = await startPi(t);
     fake.onTurn = async (turn) => {
         if (turn.text === "load the web tools") await turn.callTool("read", { path: "tools.json" });
@@ -162,7 +162,7 @@ test("a tool change while a tool runs restarts Claude Code and tells Claude the 
     const first = await chat.ask("load the web tools");
     const [call] = toolCallsOf(first.message);
     const [parked] = fake.sessionProcesses;
-    chat.tools = [...chat.tools, BASH_TOOL];
+    chat.systemPrompt = "You are Pi. A new extension changed this prompt.";
     const next = await chat.toolResult(call, "loaded").send();
     assert.equal(textOf(next.message), "continued");
     assert.equal(parked.requests("interrupt").length, 1);

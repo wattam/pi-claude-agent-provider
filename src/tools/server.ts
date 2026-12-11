@@ -4,14 +4,23 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
     CallToolRequestSchema, ListToolsRequestSchema, type Tool as McpTool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { TOOL_PREFIX, TOOL_SERVER_NAME } from "../constants.js";
+import { deadline, deferred, type Deferred } from "../async.js";
+import { INTERRUPT_TIMEOUT_MS, TOOL_PREFIX, TOOL_SERVER_NAME } from "../constants.js";
 import { piToolName, shortName } from "./names.js";
 import type { PendingTools } from "./pending.js";
 
-/** In-process MCP server offering exactly Pi's current tools; each call waits for Pi's own execution result. */
-export function createToolServer(tools: readonly Tool[], pending: PendingTools): McpSdkServerConfigWithInstance {
-    const server = new Server({ name: TOOL_SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: {} } });
-    const definitions = tools.map((tool): McpTool => ({
+export interface ToolServer {
+    readonly config: McpSdkServerConfigWithInstance;
+    /**
+     * Replaces the offered tools and, when they differ from the last list Claude Code read, tells Claude Code and waits
+     * for it to list them again. Resolves false when Claude Code does not list them within `INTERRUPT_TIMEOUT_MS` or
+     * the notification cannot be sent. Rejects with the abort reason when `signal` aborts.
+     */
+    update(tools: readonly Tool[], signal?: AbortSignal): Promise<boolean>;
+}
+
+function toDefinitions(tools: readonly Tool[]): McpTool[] {
+    return tools.map((tool): McpTool => ({
         name: shortName(tool.name),
         description: tool.description,
         inputSchema: toToolDeclaration(tool).parameters as McpTool["inputSchema"],
@@ -19,7 +28,22 @@ export function createToolServer(tools: readonly Tool[], pending: PendingTools):
         annotations: { readOnlyHint: false },
         _meta: { "anthropic/alwaysLoad": true, "anthropic/maxResultSizeChars": 500_000 },
     }));
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: definitions }));
+}
+
+/** In-process MCP server offering exactly Pi's current tools; each call waits for Pi's own execution result. */
+export function createToolServer(initial: readonly Tool[], pending: PendingTools): ToolServer {
+    const server = new Server({ name: TOOL_SERVER_NAME, version: "1.0.0" }, { capabilities: { tools: { listChanged: true } } });
+    let tools = initial;
+    let definitions = toDefinitions(initial);
+    let offered = JSON.stringify(definitions);
+    /** The definitions Claude Code last listed; Claude Code lists the launch definitions at startup. */
+    let listed = offered;
+    let refreshed: Deferred<void> | undefined;
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+        listed = offered;
+        refreshed?.resolve();
+        return { tools: definitions };
+    });
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const sdkName = TOOL_PREFIX + request.params.name;
         if (piToolName(sdkName, tools) === undefined) {
@@ -30,7 +54,26 @@ export function createToolServer(tools: readonly Tool[], pending: PendingTools):
     // The Agent SDK's public instance type names its higher-level McpServer; the low-level Server speaks the same
     // protocol.
     const instance = server as unknown as McpSdkServerConfigWithInstance["instance"];
-    return { type: "sdk", name: TOOL_SERVER_NAME, instance };
+    return {
+        config: { type: "sdk", name: TOOL_SERVER_NAME, instance },
+        async update(next, signal) {
+            tools = next;
+            definitions = toDefinitions(next);
+            offered = JSON.stringify(definitions);
+            if (offered === listed) return true;
+            const wait = deferred<void>();
+            refreshed = wait;
+            try {
+                await server.sendToolListChanged();
+                return await deadline(wait.promise.then(() => true), INTERRUPT_TIMEOUT_MS, () => false, signal);
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                return false;
+            } finally {
+                if (refreshed === wait) refreshed = undefined;
+            }
+        },
+    };
 }
 
 /** PreToolUse hook that announces each tool-use id before Claude Code invokes the MCP handler. */

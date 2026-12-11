@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-    extraUsageBlocked, extraUsageStopped, extraUsageWarning, serverError, stopped, truncateReason,
+    TOOLS_NOT_REFRESHED, extraUsageBlocked, extraUsageStopped, extraUsageWarning, serverError, stopped, truncateReason,
 } from "../../src/messages.js";
 
 const RESETS_AT = 1767225600;
@@ -47,4 +47,9 @@ test("the extra-usage block names the used-up quota, the extra-usage billing, an
 test("a stopped process includes its last stderr output only when present", () => {
     assert.equal(stopped(), "Claude Code stopped before finishing its reply.");
     assert.equal(stopped("fatal: x"), "Claude Code stopped before finishing its reply. Last output: fatal: x");
+});
+
+test("the tool-list warning names the missed refresh, the 5-second wait, and the missing new tools", () => {
+    assert.match(TOOLS_NOT_REFRESHED, /did not refresh its tool list within 5 seconds/);
+    assert.match(TOOLS_NOT_REFRESHED, /newly added Pi tools may be missing/);
 });

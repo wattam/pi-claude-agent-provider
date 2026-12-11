@@ -81,7 +81,7 @@ export const ACCOUNT_B: Identity = { email: "ben@example.test", orgId: "org-b", 
 export class FakeClaude {
     auth: FakeAuth = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" };
     account: AccountInfo = { subscriptionType: "Claude Team", apiProvider: "firstParty" };
-    version: string | undefined = "2.1.317";
+    version: string | undefined = "2.1.345";
     models: ModelInfo[] = DEFAULT_MODELS;
     contextWindows: Record<string, number | "error"> = { opus: 1_000_000, sonnet: 200_000 };
     bridgeStatus = "connected";
@@ -90,6 +90,8 @@ export class FakeClaude {
     authFailure: Error | undefined;
     interruptFailure: Error | undefined;
     queueAdditionalInput = false;
+    /** When false, the CLI ignores `notifications/tools/list_changed`, as Claude Code does past its tool-list read cap. */
+    refreshToolList = true;
     onInterrupt: ((turn: FakeTurn | undefined) => Promise<void>) | undefined;
     /** Runs while the CLI handles `initialize`, so anything written lands before the init response. */
     onInitialize: ((child: FakeProcess) => void) | undefined;
@@ -163,6 +165,10 @@ export class FakeProcess extends EventEmitter {
     readonly toolCalls: ToolCallRecord[] = [];
     readonly hookInputs: Json[] = [];
     readonly assistantUuids: string[] = [];
+    /** Ordered MCP events: `list:<names joined by ",">` per tools/list response, `result:<name>` per tools/call result. */
+    readonly mcpEvents: string[] = [];
+    /** Tool names the CLI refused because its last tool list did not contain them. */
+    readonly refusedTools: string[] = [];
     listedTools: { name: string; description?: string; inputSchema?: unknown; _meta?: Json }[] = [];
     initialize: Json | undefined;
     model: string | undefined;
@@ -255,6 +261,13 @@ export class FakeProcess extends EventEmitter {
 
     private async answer(id: string, request: Json): Promise<void> {
         this.controlRequests.push(request);
+        const message = request.message as Json | undefined;
+        if (request.subtype === "mcp_message" && message && !("id" in message)) {
+            if (message.method === "notifications/tools/list_changed" && this.fake.refreshToolList) {
+                void this.listTools().catch(() => undefined);
+            }
+            return;
+        }
         try {
             const response = await this.handle(request);
             this.write({ type: "control_response", response: { subtype: "success", request_id: id, response } });
@@ -312,8 +325,13 @@ export class FakeProcess extends EventEmitter {
         await this.request({
             subtype: "mcp_message", server_name: "pi", message: { jsonrpc: "2.0", method: "notifications/initialized" },
         });
+        await this.listTools();
+    }
+
+    private async listTools(): Promise<void> {
         const list = await this.mcp("tools/list", {});
         this.listedTools = list.tools as FakeProcess["listedTools"];
+        this.mcpEvents.push(`list:${this.listedTools.map(tool => tool.name).join(",")}`);
     }
 
     private accept(message: FakeUserMessage): void {
@@ -484,6 +502,14 @@ export class FakeTurn {
         await this.assistant(blocks, options);
         const results: CallToolResult[] = [];
         for (const block of blocks) {
+            if (!this.process.listedTools.some(tool => tool.name === block.name)) {
+                this.process.refusedTools.push(block.name);
+                results.push({
+                    isError: true,
+                    content: [{ type: "text", text: `<tool_use_error>Error: No such tool available: ${TOOL_PREFIX}${block.name}</tool_use_error>` }],
+                });
+                continue;
+            }
             const hooks = this.process.initialize?.hooks as Record<string, { hookCallbackIds: string[] }[]> | undefined;
             const matchers = hooks?.PreToolUse ?? [];
             const input = {
@@ -502,6 +528,7 @@ export class FakeTurn {
             const call = this.process.mcp("tools/call", { name: block.name, arguments: block.input });
             const result = await this.abortable(call) as CallToolResult;
             this.process.toolCalls.push({ id: block.id, name: block.name, arguments: block.input, result });
+            this.process.mcpEvents.push(`result:${block.name}`);
             results.push(result);
         }
         return results;

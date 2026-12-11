@@ -5,7 +5,7 @@ Registers the Pi provider `claude-agent` (display name `Claude Agent`, API id `c
 ## Requirements
 
 - Linux. The provider does not register on other operating systems. macOS support is unverified.
-- Claude Code (`claude`) 2.1.317 or later on `PATH`. The provider blocks a Pi tool call whose `PreToolUse` hook callback failed, which needs that release. Validated with Pi 1.9.1, Claude Code 2.1.345, and Agent SDK 0.3.337 using automated tests and live print-mode prompts, including a Pi tool call.
+- Claude Code (`claude`) 2.1.345 or later on `PATH`. The provider needs that release to refresh Pi's tool list on a live Claude Code process and to block a Pi tool call whose `PreToolUse` hook callback failed. Validated with Pi 1.9.1, Claude Code 2.1.345, and Agent SDK 0.3.337 using automated tests and live print-mode prompts, including a Pi tool call.
 - Claude Code logged in with the Claude subscription login: `claude auth login`.
 - Node.js 22.19.0 or later.
 
@@ -74,7 +74,8 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 - A conversation changed by a `context` hook (for example pi-editable-context) on an unchanged Pi branch starts one new saved Claude session. That session receives the whole edited conversation as a replay checkpoint under the same Pi session and account. Claude's prompt cache restarts, and the old Claude transcript is left untouched.
 - Standalone model calls such as automatic session naming, branch and bug-report summaries, and cache warming are not supported. Neither are model calls a tool makes while it runs, such as pi-web-access page answers; configure such tools to use a model from another provider.
 - `after_provider_response` is not emitted.
-- A changed system prompt or tool set restarts the Claude Code process on the same Claude session. A turn waiting on Pi tools, such as `load_tools`, is interrupted, and Claude Code records its calls as rejected by the user. The tool results reach the restarted session with a note that the interruption came from the restart.
+- A changed system prompt or thinking mode, or a change between no tools and some tools, restarts the Claude Code process on the same Claude session. A turn waiting on Pi tools is interrupted, and Claude Code records its calls as rejected by the user. The tool results reach the restarted session with a note that the interruption came from the restart.
+- Other tool set changes, such as tools added by `load_tools`, keep the live Claude Code process. The provider updates the `pi` MCP server's tool list and waits up to 5 seconds for Claude Code to read it again before it delivers tool results. If Claude Code does not read it in time, Pi shows a warning and the turn continues, and new tools may be missing until a later request updates the list.
 - Pi's `model` prompt section is not sent to Claude Code, so switching Claude models keeps the live session. Claude does not see its model name in the prompt.
 - On Claude Code 2.1.328 or later, the provider disables automatic resumption of tool calls deferred by a Claude Code hook. Pi owns tool execution.
 

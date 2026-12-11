@@ -18,6 +18,7 @@ test("version comparison uses numeric dot-separated parts and ignores pre-releas
 test("an old or unreported Claude Code version produces the update diagnostic", () => {
     assert.equal(versionError(MIN_CLAUDE_CODE_VERSION), undefined);
     assert.equal(versionError("2.1.316"), tooOld("2.1.316"));
+    assert.equal(versionError("2.1.344"), tooOld("2.1.344"));
     assert.equal(versionError(undefined), tooOld(undefined));
-    assert.match(tooOld(undefined), /\(unknown version\).*2\.1\.317 or later.*claude update/);
+    assert.match(tooOld(undefined), /\(unknown version\).*2\.1\.345 or later.*claude update/);
 });
