@@ -58,7 +58,7 @@ export function sessionOptions(input: RequestOptions & {
     };
 }
 
-export function summaryOptions(input: RequestOptions): Options {
+export function oneShotOptions(input: RequestOptions): Options {
     return {
         ...requestOptions(input),
         persistSession: false,

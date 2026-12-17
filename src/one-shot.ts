@@ -2,7 +2,7 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { contentText, type Api, type Model } from "@earendil-works/pi-ai";
 import type { ClaudeSession } from "./claude-session.js";
 import { ClaudeStreamConverter } from "./converter.js";
-import { COMPACTION_EMPTY, COMPACTION_INCOMPLETE, COMPACTION_TOOL_CALL } from "./messages.js";
+import { oneShotEmpty, oneShotIncomplete, oneShotToolCall, type OneShotTask } from "./messages.js";
 import type { PiStreamWriter } from "./stream-writer.js";
 
 function toolStop(reason: string | null): boolean {
@@ -17,9 +17,9 @@ function usedServerTools(usage?: { server_tool_use?: object | null }): boolean {
     return Object.values(usage?.server_tool_use ?? {}).some(count => typeof count === "number" && count > 0);
 }
 
-/** Tool evidence invalidates a summary even if the tool is unknown or the query already reported success. */
-export function checkSummaryTools(message: SDKMessage): void {
-    if ("parent_tool_use_id" in message && message.parent_tool_use_id != null) throw new Error(COMPACTION_TOOL_CALL);
+/** Tool evidence invalidates a one-shot reply even if the tool is unknown or the query already reported success. */
+export function checkOneShotTools(message: SDKMessage, task: OneShotTask): void {
+    if ("parent_tool_use_id" in message && message.parent_tool_use_id != null) throw new Error(oneShotToolCall(task));
     let tool = false;
     switch (message.type) {
         case "tool_use_summary":
@@ -52,14 +52,15 @@ export function checkSummaryTools(message: SDKMessage): void {
             break;
         }
     }
-    if (tool) throw new Error(COMPACTION_TOOL_CALL);
+    if (tool) throw new Error(oneShotToolCall(task));
 }
 
-export async function readSummary(
+export async function readOneShot(
     session: ClaudeSession,
     model: Model<Api>,
     writer: PiStreamWriter,
     signal: AbortSignal,
+    task: OneShotTask,
 ): Promise<"stop" | "length"> {
     const converter = new ClaudeStreamConverter(writer, [], model, { acceptAssistantBlocks: true });
     let finished = false;
@@ -74,7 +75,7 @@ export async function readSummary(
     }
     try {
         const result = await session.readStep(async message => {
-            checkSummaryTools(message);
+            checkOneShotTools(message, task);
             if (message.type === "assistant" && message.parent_tool_use_id === null) {
                 observeStop(message.message.stop_reason);
                 if (message.error === "max_output_tokens") capped = true;
@@ -109,7 +110,7 @@ export async function readSummary(
             }
             converter.accept(message);
         }, () => false, signal);
-        if (result === "tools") throw new Error(COMPACTION_TOOL_CALL);
+        if (result === "tools") throw new Error(oneShotToolCall(task));
         const failure = converter.failure(result);
         if (failure !== undefined) throw new Error(failure);
         observeStop(result.stop_reason);
@@ -117,9 +118,9 @@ export async function readSummary(
         // Older producers omit the sequence. A nonzero first index means an earlier result was lost.
         if (incomplete || streamOpen || result.stop_reason === undefined || result.num_turns !== 1
             || (result.result_index !== undefined && result.result_index !== 0)
-            || (result.queued_turn_count ?? 0) > 0 || (!finished && !capped)) throw new Error(COMPACTION_INCOMPLETE);
+            || (result.queued_turn_count ?? 0) > 0 || (!finished && !capped)) throw new Error(oneShotIncomplete(task));
         if (capped) return "length";
-        if (!contentText(writer.output.content).trim()) throw new Error(COMPACTION_EMPTY);
+        if (!contentText(writer.output.content).trim()) throw new Error(oneShotEmpty(task));
         return "stop";
     } finally {
         converter.finishUsage();

@@ -41,6 +41,8 @@ export interface AssistantOptions {
     error?: SDKAssistantMessageError;
     stream?: boolean;
     messageId?: string;
+    /** The resolved model Claude reports; defaults to the alias the process was launched with. */
+    model?: string;
 }
 
 export interface FakeUserMessage {
@@ -445,7 +447,7 @@ export class FakeTurn {
             cache_read_input_tokens: tokens.cache_read_input_tokens ?? 0,
             cache_creation_input_tokens: tokens.cache_creation_input_tokens ?? 0,
         };
-        const model = this.process.model ?? "claude-fixture";
+        const model = options.model ?? this.process.model ?? "claude-fixture";
         const calls = blocks.some(block => block.type === "tool_use");
         const stopReason = options.stopReason ?? (calls ? "tool_use" : "end_turn");
         const content: Json[] = blocks.map(block => block.type === "tool_use"

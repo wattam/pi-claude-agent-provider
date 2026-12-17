@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { EffortLevel, SDKMessage, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
-    type Api, type Model, type SimpleStreamOptions, type Tool, type ToolResultMessage, type UserMessage,
+    createAssistantMessageEventStream, type Api, type AssistantMessage, type Model, type SimpleStreamOptions, type Tool, type ToolResultMessage,
+    type UserMessage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -17,14 +18,14 @@ import { ExtraUsageTracker, type ExtraUsageGuard } from "./extra-usage.js";
 import { ChildLauncher, childEnv, type ClaudeIO } from "./io.js";
 import { readLoginIdentity, type LoginIdentity } from "./login.js";
 import {
-    ABORTED, ACCOUNT_CHANGED, BRIDGE_FAILED, COMPACTION_INCOMPLETE, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD,
-    INVALID_STATE, NOT_INSTALLED, STANDALONE, STARTUP_TIMEOUT, TOOLS_NOT_REFRESHED, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked,
-    extraUsageStopped, extraUsageWarning, unsupportedRoute,
+    ABORTED, ACCOUNT_CHANGED, BRIDGE_FAILED, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD, INVALID_STATE, NOT_INSTALLED, STANDALONE,
+    STARTUP_TIMEOUT, TOOLS_NOT_REFRESHED, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked, extraUsageStopped, extraUsageWarning,
+    oneShotIncomplete, unsupportedRoute, type OneShotTask,
 } from "./messages.js";
-import { baseOptions, sessionOptions, summaryOptions } from "./query-options.js";
+import { checkOneShotTools, readOneShot } from "./one-shot.js";
+import { baseOptions, oneShotOptions, sessionOptions } from "./query-options.js";
 import { readRecord, type Checkpoint, type ContinuationRecord } from "./record.js";
-import type { PiStreamWriter } from "./stream-writer.js";
-import { checkSummaryTools, readSummary } from "./summary.js";
+import { PiStreamWriter } from "./stream-writer.js";
 import { piToolName } from "./tools/names.js";
 import { createPendingTools, type PendingTools } from "./tools/pending.js";
 import { toCallToolResult } from "./tools/results.js";
@@ -48,11 +49,19 @@ export interface TurnRequest {
     onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"];
 }
 
-export type SummaryRequest = Pick<TurnRequest, "model" | "effort" | "thinking" | "systemPrompt"> & {
+/** A single prompt for a tool-free Claude Code process that saves no transcript. */
+export type OneShotRequest = Pick<TurnRequest, "model" | "effort" | "thinking" | "systemPrompt"> & {
     prompt: UserMessage;
+};
+
+export type SummaryRequest = OneShotRequest & {
     signal: AbortSignal;
     leafId: string;
     isCurrent(): boolean;
+};
+
+export type NameRequest = OneShotRequest & {
+    signal: AbortSignal;
 };
 
 export interface RuntimeDeps {
@@ -171,6 +180,21 @@ export class SessionRuntime {
                 else writer.fail("error", errorMessage(error));
             }
         });
+    }
+
+    /**
+     * Asks the model for a session name in its own process, outside the chat queue, so the next chat turn does not wait.
+     * Never rejects: a capped reply ends with `stopReason` "length"; failures and aborts end with "error" or "aborted".
+     */
+    async name(request: NameRequest): Promise<AssistantMessage> {
+        const writer = new PiStreamWriter(request.model, createAssistantMessageEventStream(), request.effort);
+        try {
+            await this.nameSession(request, writer);
+        } catch (error) {
+            if (request.signal.aborted || this.closed) writer.fail("aborted", ABORTED);
+            else writer.fail("error", errorMessage(error));
+        }
+        return writer.output;
     }
 
     private runSerialized(work: () => Promise<void>): Promise<void> {
@@ -310,7 +334,7 @@ export class SessionRuntime {
     }
 
     private async summarize(request: SummaryRequest, writer: PiStreamWriter): Promise<void> {
-        const { sessionManager, io, cwd } = this.deps;
+        const { sessionManager } = this.deps;
         const extraUsage = new AbortController();
         const signal = AbortSignal.any([request.signal, this.shutdownController.signal, extraUsage.signal]);
         const requireScope = (): void => {
@@ -321,7 +345,7 @@ export class SessionRuntime {
         requireScope();
         const login = await this.readRequestLogin(signal);
         requireScope();
-        const { executable, env, identity } = login;
+        const { identity } = login;
         this.requireUnblocked(identity.accountKey);
         const proof = readRecord(sessionManager);
         const record = this.requireRecord(proof, identity.accountKey);
@@ -336,12 +360,62 @@ export class SessionRuntime {
             this.requireCurrentHistory(request.leafId, proof, identity.accountKey);
         };
         recheck();
+        writer.done(await this.oneShot(request, writer, {
+            task: "compaction summary",
+            operation: "compaction",
+            login,
+            signal,
+            extraUsage,
+            beforeSend: async () => {
+                await this.requireLoginUnchanged(login, record.accountKey, signal);
+                recheck();
+            },
+            recheck,
+        }));
+    }
 
+    private async nameSession(request: NameRequest, writer: PiStreamWriter): Promise<void> {
+        const extraUsage = new AbortController();
+        const signal = AbortSignal.any([request.signal, this.shutdownController.signal, extraUsage.signal]);
+        signal.throwIfAborted();
+        const login = await this.readRequestLogin(signal);
+        const recheck = (): void => {
+            signal.throwIfAborted();
+            this.requireUnblocked(login.identity.accountKey);
+        };
+        recheck();
+        writer.done(await this.oneShot(request, writer, {
+            task: "session name",
+            operation: "session naming",
+            login,
+            signal,
+            extraUsage,
+            beforeSend: async () => recheck(),
+            recheck,
+        }));
+    }
+
+    /**
+     * Sends one prompt to a tool-free Claude Code process that saves no transcript and reads its single reply.
+     * `beforeSend` runs once the process is ready; `recheck` runs again after the reply.
+     */
+    private async oneShot(request: OneShotRequest, writer: PiStreamWriter, spec: {
+        task: OneShotTask;
+        operation: "compaction" | "session naming";
+        login: RequestLogin;
+        signal: AbortSignal;
+        extraUsage: AbortController;
+        beforeSend(): Promise<void>;
+        recheck(): void;
+    }): Promise<"stop" | "length"> {
+        const { io, cwd } = this.deps;
+        const { task, operation, login, signal, extraUsage } = spec;
+        const { executable, env, identity } = login;
         let sent = false;
         let resultSeen = false;
         let unexpectedFrame: unknown;
         const launcher = new ChildLauncher(io.spawn);
-        const session = await startClaudeSession(summaryOptions({
+        const session = await startClaudeSession(oneShotOptions({
             base: baseOptions(executable, env, launcher.launch),
             cwd,
             model: request.model.id,
@@ -354,9 +428,9 @@ export class SessionRuntime {
             message: message => {
                 if (!sent || resultSeen) {
                     try {
-                        checkSummaryTools(message);
+                        checkOneShotTools(message, task);
                         if (message.type === "result" || message.type === "assistant" || message.type === "stream_event") {
-                            throw new Error(COMPACTION_INCOMPLETE);
+                            throw new Error(oneShotIncomplete(task));
                         }
                     } catch (error) {
                         unexpectedFrame ??= error;
@@ -373,7 +447,7 @@ export class SessionRuntime {
             } finally {
                 session.query.close();
             }
-            throw new Error("Claude Agent could not stop the compaction process.");
+            throw new Error(`Claude Agent could not stop the ${operation} process.`);
         }).catch(error => {
             cleanupError = error;
             throw error;
@@ -395,24 +469,23 @@ export class SessionRuntime {
             try {
                 await this.requireSessionReady(session, identity.accountKey, signal, stop);
                 await this.requireStartupEmail(session, identity);
-                await this.requireLoginUnchanged(login, record.accountKey, signal);
-                recheck();
+                await spec.beforeSend();
                 if (unexpectedFrame !== undefined) throw unexpectedFrame;
                 session.begin(renderPlain([request.prompt]), randomUUID());
                 sent = true;
-                outcome = await readSummary(session, request.model, writer, signal);
+                outcome = await readOneShot(session, request.model, writer, signal, task);
             } finally {
                 await stop();
             }
             if (unexpectedFrame !== undefined) throw unexpectedFrame;
             if (session.readerFailure !== undefined) throw session.readerFailure;
-            recheck();
-            writer.done(outcome);
+            spec.recheck();
+            return outcome;
         } catch (error) {
             const report = state.rateLimits.extraUsage;
             if (report) {
                 const cleanup = cleanupError === undefined ? "" : ` ${errorMessage(cleanupError)}`;
-                throw new Error(extraUsageStopped(report.resetsAt, "compaction") + cleanup);
+                throw new Error(extraUsageStopped(report.resetsAt, operation) + cleanup);
             }
             throw error;
         } finally {

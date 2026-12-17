@@ -1,8 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { API_ID, PROVIDER_ID, STATE_ENTRY_TYPE } from "./constants.js";
+import { API_ID, AUTO_SESSION_NAME_SETTING, PROVIDER_ID, STATE_ENTRY_TYPE } from "./constants.js";
 import { ExtraUsageGuard } from "./extra-usage.js";
 import { realIO, type ClaudeIO } from "./io.js";
 import { CompactionScope, createClaudeAgentProvider, type ActiveSession } from "./provider.js";
+import { SessionNamer } from "./session-name.js";
 import { SessionRuntime } from "./session-runtime.js";
 
 // The extra-usage guard lives for the Pi process: session replacement and /reload re-run this factory with a fresh
@@ -15,6 +16,7 @@ type ProcessState = Record<symbol, unknown>;
 /** Registers the Claude Agent provider and ties one session runtime to each Pi session. Starts no process. */
 export function registerClaudeAgent(pi: ExtensionAPI, io: ClaudeIO = realIO): void {
     let active: ActiveSession | undefined;
+    let namer: SessionNamer | undefined;
     let removeCompactionAbortListener: (() => void) | undefined;
     const clearCompaction = (): void => {
         removeCompactionAbortListener?.();
@@ -26,6 +28,7 @@ export function registerClaudeAgent(pi: ExtensionAPI, io: ClaudeIO = realIO): vo
 
     pi.on("session_start", (_event, ctx) => {
         clearCompaction();
+        namer?.abort();
         const holder = globalThis as ProcessState;
         // Check presence only: each factory run loads a new ExtraUsageGuard class, so instanceof would never match.
         holder[GUARD_KEY] ??= new ExtraUsageGuard();
@@ -33,24 +36,30 @@ export function registerClaudeAgent(pi: ExtensionAPI, io: ClaudeIO = realIO): vo
         const guard = holder[GUARD_KEY] as ExtraUsageGuard;
         const lostTranscripts = holder[LOST_TRANSCRIPTS_KEY] as Set<string>;
         const piSessionId = ctx.sessionManager.getSessionId();
-        active = {
+        const runtime = new SessionRuntime({
+            io,
+            guard,
+            lostTranscripts,
             piSessionId,
-            getChatSignal: () => ctx.signal,
-            runtime: new SessionRuntime({
-                io,
-                guard,
-                lostTranscripts,
-                piSessionId,
-                cwd: ctx.cwd,
-                sessionManager: ctx.sessionManager,
-                getBlockImages: () => pi.getSettings().images?.blockImages === true,
-                writeRecord: record => pi.appendEntry(STATE_ENTRY_TYPE, record),
-                warn: (message) => {
-                    if (ctx.hasUI) ctx.ui.notify(message, "warning");
-                    else process.stderr.write(`${message}\n`);
-                },
-            }),
-        };
+            cwd: ctx.cwd,
+            sessionManager: ctx.sessionManager,
+            getBlockImages: () => pi.getSettings().images?.blockImages === true,
+            writeRecord: record => pi.appendEntry(STATE_ENTRY_TYPE, record),
+            warn: (message) => {
+                if (ctx.hasUI) ctx.ui.notify(message, "warning");
+                else process.stderr.write(`${message}\n`);
+            },
+        });
+        active = { piSessionId, getChatSignal: () => ctx.signal, runtime };
+        namer = new SessionNamer({
+            name: request => runtime.name(request),
+            getSessionName: () => pi.getSessionName(),
+            setSessionName: name => pi.setSessionName(name),
+            appendUsage: record => pi.appendUsage(record),
+            warn: (message) => {
+                if (ctx.hasUI) ctx.ui.notify(message, "warning");
+            },
+        });
     });
 
     pi.on("session_before_compact", (event, ctx) => {
@@ -79,13 +88,22 @@ export function registerClaudeAgent(pi: ExtensionAPI, io: ClaudeIO = realIO): vo
 
     pi.on("session_shutdown", async () => {
         clearCompaction();
+        namer?.abort();
+        namer = undefined;
         const current = active;
         active = undefined;
         await current?.runtime.shutdown();
     });
 
-    pi.on("agent_settled", async () => {
-        await active?.runtime.settle();
+    pi.on("agent_settled", async (_event, ctx) => {
+        const current = active;
+        const currentNamer = namer;
+        await current?.runtime.settle();
+        const model = ctx.model;
+        if (!current || !currentNamer || active !== current || current.piSessionId !== ctx.sessionManager.getSessionId()
+            || model?.provider !== PROVIDER_ID || model.api !== API_ID
+            || (pi.getSettings() as Record<string, unknown>)[AUTO_SESSION_NAME_SETTING] !== true) return;
+        await currentNamer.run(model, ctx.sessionManager.getBranch());
     });
 
     pi.on("cache_warming_decision", (_event, ctx) =>

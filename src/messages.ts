@@ -29,15 +29,27 @@ export const NO_NEW_INPUT = "Claude Agent requires new user input or tool result
     + "requests are not supported.";
 export const INVALID_PAYLOAD = "A before_provider_request handler returned a payload Claude Agent cannot send.";
 export const ABORTED = "Request was aborted";
-export const COMPACTION_EMPTY = "Claude Agent returned an empty compaction summary.";
-export const COMPACTION_INCOMPLETE = "Claude Agent did not complete the compaction summary.";
-export const COMPACTION_TOOL_CALL = "Claude Agent compaction summary attempted to call a tool.";
 export const INTERRUPT_TIMEOUT = "Claude Code did not finish the interrupted turn within "
     + `${INTERRUPT_TIMEOUT_MS / 1000} seconds`;
 export const TOOLS_NOT_REFRESHED = "Claude Agent: Claude Code did not refresh its tool list within "
     + `${INTERRUPT_TIMEOUT_MS / 1000} seconds, so newly added Pi tools may be missing until it does.`;
 export const AUTH_EXPIRED = "Claude Code authentication failed or expired. Run `claude auth login` in a terminal, "
     + "then retry.";
+
+/** What a tool-free, non-persisted Claude Code request writes. */
+export type OneShotTask = "compaction summary" | "session name";
+
+export function oneShotEmpty(task: OneShotTask): string {
+    return `Claude Agent returned an empty ${task}.`;
+}
+
+export function oneShotIncomplete(task: OneShotTask): string {
+    return `Claude Agent did not complete the ${task}.`;
+}
+
+export function oneShotToolCall(task: OneShotTask): string {
+    return `Claude Agent ${task} attempted to call a tool.`;
+}
 
 export function authStatusFailed(reason: string): string {
     return `Claude Code login status could not be read (${reason}). Run \`claude auth login\` in a terminal, `
@@ -75,7 +87,7 @@ export function quotaExceeded(window?: string, resetsAt?: number): string {
         + " Claude Agent does not fall back to paid credits or API billing.";
 }
 
-export function extraUsageStopped(resetsAt?: number, operation: "chat" | "compaction" = "chat"): string {
+export function extraUsageStopped(resetsAt?: number, operation: "chat" | "compaction" | "session naming" = "chat"): string {
     return `Claude Agent stopped this ${operation}: Claude reported that this request uses extra usage credits because the `
         + `subscription quota is used up. Claude Agent never relies on paid billing. ${blockedUntil(resetsAt)}`;
 }

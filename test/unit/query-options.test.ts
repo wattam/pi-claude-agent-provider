@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { McpSdkServerConfigWithInstance, Options } from "@anthropic-ai/claude-agent-sdk";
 import { ChildLauncher } from "../../src/io.js";
-import { baseOptions, sessionOptions, summaryOptions } from "../../src/query-options.js";
+import { baseOptions, oneShotOptions, sessionOptions } from "../../src/query-options.js";
 import { EXECUTABLE, FakeClaude } from "../fixtures/fake-claude.js";
 
 const fake = new FakeClaude();
@@ -56,8 +56,8 @@ test("session options register only the private Pi tool server and the requested
     assert.equal(options.sessionId, undefined);
 });
 
-test("summary options isolate one non-persisted turn with the selected model and no tools", () => {
-    const options = summaryOptions({
+test("one-shot options isolate one non-persisted turn with the selected model and no tools", () => {
+    const options = oneShotOptions({
         base: baseOptions(EXECUTABLE, env, launch), cwd: "/work/project", model: "opus", effort: "high",
         thinking: "adaptive", systemPrompt: "Pi summary system prompt",
     });

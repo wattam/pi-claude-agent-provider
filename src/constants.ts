@@ -16,3 +16,6 @@ export const FALLBACK_CONTEXT_WINDOW = 200_000;
 export const FALLBACK_MAX_TOKENS = 32_000;
 export const STDERR_TAIL_CHARS = 300;
 export const REASON_MAX_CHARS = 200;
+export const AUTO_SESSION_NAME_SETTING = "claudeAgentAutoSessionName";
+export const NAMING_TIMEOUT_MS = 60_000;
+export const MAX_NAMING_ATTEMPTS = 2;

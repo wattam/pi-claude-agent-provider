@@ -39,6 +39,18 @@ Use Pi's `/compact [instructions]` to summarize older context, even when automat
 
 The selected Claude Agent model summarizes through the Claude subscription in a separate, tool-free process that saves no native transcript. Pi saves its normal compaction entry. On the next chat request, Claude Agent starts a fresh native chat with the saved summary and retained context. The Pi session ID stays the same, and raw history remains in the Pi session file.
 
+## Session naming
+
+Set `claudeAgentAutoSessionName` to `true` in Pi's `settings.json` to name sessions automatically. The default is `false`.
+
+```json
+{
+    "claudeAgentAutoSessionName": true
+}
+```
+
+When enabled, the provider names an unnamed session after each settled agent run whose selected model is a Claude Agent model. It sends the first user message and the assistant text that answers it to the selected model in a separate, tool-free process that saves no native transcript. The request uses the model's lowest effort. The reply becomes a kebab-case name of 2 to 6 words. Each Pi session makes at most 2 attempts, each limited to 60 seconds. Failures show a Pi warning in TUI and RPC modes. The request's usage is recorded as `session_name` usage. The extra-usage policy applies to naming requests.
+
 ## Extra-usage policy
 
 The provider does not look up the paid-usage (`extra_usage`) setting before a request. Requests run on the subscription quota whether extra usage is enabled or not.
@@ -72,7 +84,7 @@ When Claude Code reports that it could not save transcript lines (a full disk or
 - No provider handoff: a chat with history from another provider cannot continue on Claude Agent, and a Claude Agent chat cannot be handed back after another provider replied.
 - Forked and cloned sessions and `/tree` navigation to an earlier branch fail with an error that names `/new`.
 - A conversation changed by a `context` hook (for example pi-editable-context) on an unchanged Pi branch starts one new saved Claude session. That session receives the whole edited conversation as a replay checkpoint under the same Pi session and account. Claude's prompt cache restarts, and the old Claude transcript is left untouched.
-- Standalone model calls such as automatic session naming, branch and bug-report summaries, and cache warming are not supported. Neither are model calls a tool makes while it runs, such as pi-web-access page answers; configure such tools to use a model from another provider.
+- Standalone model calls such as session naming by other extensions, branch and bug-report summaries, and cache warming are not supported. For automatic session naming, use the provider's own [session naming](#session-naming). Neither are model calls a tool makes while it runs, such as pi-web-access page answers; configure such tools to use a model from another provider.
 - `after_provider_response` is not emitted.
 - A changed system prompt or thinking mode, or a change between no tools and some tools, restarts the Claude Code process on the same Claude session. A turn waiting on Pi tools is interrupted, and Claude Code records its calls as rejected by the user. The tool results reach the restarted session with a note that the interruption came from the restart.
 - Other tool set changes, such as tools added by `load_tools`, keep the live Claude Code process. The provider updates the `pi` MCP server's tool list and waits up to 5 seconds for Claude Code to read it again before it delivers tool results. If Claude Code does not read it in time, Pi shows a warning and the turn continues, and new tools may be missing until a later request updates the list.

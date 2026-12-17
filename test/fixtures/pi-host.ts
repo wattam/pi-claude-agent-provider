@@ -13,7 +13,7 @@ import {
     type ToolResultMessage,
     type UserMessage,
 } from "@earendil-works/pi-ai";
-import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionAPI, type ExtensionContext, type UsageRecord } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { toPiModel } from "../../src/catalog.js";
 import { STATE_ENTRY_TYPE } from "../../src/constants.js";
@@ -48,6 +48,9 @@ export interface Notification {
 /** Simulates one Pi process: factory runs, lifecycle events, provider registration, and session entries. */
 export class PiHost {
     readonly notifications: Notification[] = [];
+    readonly usage: UsageRecord[] = [];
+    settings: Record<string, unknown> = {};
+    sessionName: string | undefined;
     provider!: Provider;
     providerRegistrations = 0;
     chatSignal: AbortSignal | undefined;
@@ -69,7 +72,14 @@ export class PiHost {
     load(): void {
         this.handlers = new Map();
         const pi = {
-            getSettings: () => ({}),
+            getSettings: () => structuredClone(this.settings),
+            getSessionName: () => this.sessionName,
+            setSessionName: (name: string) => {
+                this.sessionName = name;
+            },
+            appendUsage: (record: UsageRecord) => {
+                this.usage.push(record);
+            },
             registerProvider: (provider: Provider) => {
                 this.provider = provider;
                 this.providerRegistrations++;
