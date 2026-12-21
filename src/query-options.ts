@@ -12,6 +12,7 @@ export function baseOptions(
         spawnClaudeCodeProcess: launch,
         env,
         settingSources: [],
+        settingsDelivery: "initialize",
         settings: { disableAllHooks: true },
         strictMcpConfig: true,
         skills: [],

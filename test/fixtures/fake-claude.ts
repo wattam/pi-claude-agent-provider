@@ -295,6 +295,7 @@ export class FakeProcess extends EventEmitter {
                 return {
                     commands: [], agents: [], output_style: "default", available_output_styles: ["default"],
                     models: this.fake.models, account: this.fake.account,
+                    ...(request.settings ? { settings_applied: true } : {}),
                     ...(this.fake.hookOnFailure ? { hook_on_failure_supported: true, hooks_applied: true } : {}),
                     ...(this.fake.version === undefined ? {} : { claude_code_version: this.fake.version }),
                 };

@@ -101,6 +101,7 @@ test("Claude Code runs with Pi's full prompt and without its own settings, tools
     assert.equal(child.options.cwd, "/work/project");
     assert.equal(child.systemPrompt, chat.systemPrompt);
     assert.match(child.systemPrompt ?? "", /CLAUDE\.md/);
+    assert.deepEqual(child.initialize?.settings, { disableAllHooks: true });
     assert.deepEqual(child.initialize?.sdkMcpServers, ["pi"]);
     assert.deepEqual(Object.keys((child.initialize?.hooks as object | undefined) ?? {}), ["PreToolUse"]);
 });

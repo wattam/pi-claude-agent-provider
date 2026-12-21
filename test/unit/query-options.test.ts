@@ -22,6 +22,7 @@ test("base options disable Claude Code settings, skills, built-in tools, hooks, 
     assert.equal(spawnClaudeCodeProcess, launch, "Pi owns every Claude Code launch");
     assert.deepEqual(options, {
         pathToClaudeCodeExecutable: EXECUTABLE, env, settingSources: [],
+        settingsDelivery: "initialize",
         settings: { disableAllHooks: true }, strictMcpConfig: true, skills: [], tools: [], permissionMode: "dontAsk",
         allowedTools: ["mcp__pi__*"], verbatimPrompts: true,
     });
