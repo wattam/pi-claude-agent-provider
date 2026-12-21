@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { AUTH_STATUS_TIMEOUT_MS, STDERR_TAIL_CHARS } from "./constants.js";
+import { AUTH_STATUS_TIMEOUT_MS, PROMPT_CACHE_TTL_VARIABLE, STDERR_TAIL_CHARS } from "./constants.js";
 import { loadSdk } from "./sdk.js";
 
 /** Process and filesystem access the adapter needs; tests replace it with a controlled Claude Code fixture. */
@@ -84,13 +84,19 @@ const ISOLATION: Record<string, string> = {
     MAX_MCP_OUTPUT_TOKENS: "200000",
 };
 
-/** Builds the Claude child environment from `base` without mutating it or `process.env`. */
-export function childEnv(base: NodeJS.ProcessEnv): Record<string, string> {
+/**
+ * Builds the Claude child environment from `base` without mutating it or `process.env`. A `promptCacheTtl` of `5m` or
+ * `1h` applies unless `base` already sets the variable; other values are ignored.
+ */
+export function childEnv(base: NodeJS.ProcessEnv, promptCacheTtl?: unknown): Record<string, string> {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(base)) {
         if (typeof value === "string" && !name.startsWith("ANTHROPIC_")) env[name] = value;
     }
     for (const name of ROUTING_VARIABLES) delete env[name];
+    if (!env[PROMPT_CACHE_TTL_VARIABLE] && (promptCacheTtl === "5m" || promptCacheTtl === "1h")) {
+        env[PROMPT_CACHE_TTL_VARIABLE] = promptCacheTtl;
+    }
     return { ...env, ...ISOLATION };
 }
 

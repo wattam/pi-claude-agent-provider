@@ -72,6 +72,8 @@ export interface RuntimeDeps {
     cwd: string;
     sessionManager: ExtensionContext["sessionManager"];
     getBlockImages(): boolean;
+    /** The raw prompt-cache TTL setting; `childEnv` validates it. */
+    getPromptCacheTtl(): unknown;
     writeRecord(record: ContinuationRecord): void;
     warn(message: string): void;
 }
@@ -527,7 +529,7 @@ export class SessionRuntime {
         signal?.throwIfAborted();
         const executable = io.which();
         if (!executable) throw new Error(NOT_INSTALLED);
-        const env = childEnv(io.env());
+        const env = childEnv(io.env(), this.deps.getPromptCacheTtl());
         const identity = await readLoginIdentity(io, executable, env, signal);
         return { executable, env, identity };
     }

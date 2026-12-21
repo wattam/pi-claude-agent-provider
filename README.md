@@ -51,6 +51,18 @@ Set `claudeAgentAutoSessionName` to `true` in Pi's `settings.json` to name sessi
 
 When enabled, the provider names an unnamed session after each settled agent run whose selected model is a Claude Agent model. It sends the first user message and the assistant text that answers it to the selected model in a separate, tool-free process that saves no native transcript. The request uses the model's lowest effort. The reply becomes a kebab-case name of 2 to 6 words. Each Pi session makes at most 2 attempts, each limited to 60 seconds. Failures show a Pi warning in TUI and RPC modes. The request's usage is recorded as `session_name` usage. The extra-usage policy applies to naming requests.
 
+## Prompt cache lifetime
+
+Set `claudeAgentPromptCacheTtl` to `5m` or `1h` in Pi's `settings.json` to choose how long Claude keeps the prompt cache. Other values are ignored. Without the setting, Claude Code chooses the lifetime.
+
+```json
+{
+    "claudeAgentPromptCacheTtl": "5m"
+}
+```
+
+The provider passes the value to Claude Code as `CLAUDE_CODE_PROMPT_CACHE_TTL`. If Pi's environment already sets that variable, the environment wins. A change applies when the provider next starts a Claude Code process; run `/reload` or restart Pi to apply it to an open chat.
+
 ## Extra-usage policy
 
 The provider does not look up the paid-usage (`extra_usage`) setting before a request. Requests run on the subscription quota whether extra usage is enabled or not.

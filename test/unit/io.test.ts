@@ -51,6 +51,15 @@ test("child environment drops API, cloud, and endpoint routing and adds Claude C
     assert.deepEqual(base, snapshot);
 });
 
+test("the prompt cache TTL setting accepts only 5m and 1h and yields to the environment", () => {
+    const ttl = (setting: unknown, variable?: string) =>
+        childEnv({ CLAUDE_CODE_PROMPT_CACHE_TTL: variable }, setting).CLAUDE_CODE_PROMPT_CACHE_TTL;
+    assert.equal(ttl("5m"), "5m");
+    assert.equal(ttl("1h"), "1h");
+    for (const invalid of [undefined, "", "10m", 5, true]) assert.equal(ttl(invalid), undefined, String(invalid));
+    assert.equal(ttl("5m", "1h"), "1h");
+});
+
 test("child environment never mutates the Pi process environment", () => {
     const before = { ...process.env };
     childEnv({ ...process.env, ANTHROPIC_API_KEY: "sk-ant" });

@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { API_ID, AUTO_SESSION_NAME_SETTING, PROVIDER_ID, STATE_ENTRY_TYPE } from "./constants.js";
+import { API_ID, AUTO_SESSION_NAME_SETTING, PROMPT_CACHE_TTL_SETTING, PROVIDER_ID, STATE_ENTRY_TYPE } from "./constants.js";
 import { ExtraUsageGuard } from "./extra-usage.js";
 import { realIO, type ClaudeIO } from "./io.js";
 import { CompactionScope, createClaudeAgentProvider, type ActiveSession } from "./provider.js";
@@ -44,6 +44,7 @@ export function registerClaudeAgent(pi: ExtensionAPI, io: ClaudeIO = realIO): vo
             cwd: ctx.cwd,
             sessionManager: ctx.sessionManager,
             getBlockImages: () => pi.getSettings().images?.blockImages === true,
+            getPromptCacheTtl: () => (pi.getSettings() as Record<string, unknown>)[PROMPT_CACHE_TTL_SETTING],
             writeRecord: record => pi.appendEntry(STATE_ENTRY_TYPE, record),
             warn: (message) => {
                 if (ctx.hasUI) ctx.ui.notify(message, "warning");
