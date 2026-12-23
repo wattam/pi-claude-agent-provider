@@ -1,5 +1,5 @@
 import type { EffortLevel, McpSdkServerConfigWithInstance, Options } from "@anthropic-ai/claude-agent-sdk";
-import { TOOL_PREFIX, TOOL_SERVER_NAME } from "./constants.js";
+import { TOOL_PREFIX, TOOL_SERVER_NAME } from "./constants.ts";
 
 /** Options shared by probes and chat sessions: no Claude Code settings, skills, built-in tools, or external MCP. */
 export function baseOptions(

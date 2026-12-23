@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     NOT_INSTALLED, NOT_LOGGED_IN, authStatusFailed, tooOld, unsupportedRoute,
-} from "../../src/messages.js";
-import { FakeClaude } from "../fixtures/fake-claude.js";
-import { eventually, startPi } from "../fixtures/pi-host.js";
+} from "../../src/messages.ts";
+import { FakeClaude } from "../fixtures/fake-claude.ts";
+import { eventually, startPi } from "../fixtures/pi-host.ts";
 
 test("a missing claude executable fails with the install instruction", async (t) => {
     const fake = new FakeClaude();

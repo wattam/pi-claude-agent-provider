@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MIN_CLAUDE_CODE_VERSION } from "../../src/constants.js";
-import { tooOld } from "../../src/messages.js";
-import { atLeast, versionError } from "../../src/version.js";
+import { MIN_CLAUDE_CODE_VERSION } from "../../src/constants.ts";
+import { tooOld } from "../../src/messages.ts";
+import { atLeast, versionError } from "../../src/version.ts";
 
 test("version comparison uses numeric dot-separated parts and ignores pre-release or build suffixes", () => {
     assert.equal(atLeast("2.1.316", "2.1.316"), true);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     TOOLS_NOT_REFRESHED, extraUsageBlocked, extraUsageStopped, extraUsageWarning, serverError, stopped, truncateReason,
-} from "../../src/messages.js";
+} from "../../src/messages.ts";
 
 const RESETS_AT = 1767225600;
 const RESET_TIME = "2026-01-01T00:00:00.000Z";

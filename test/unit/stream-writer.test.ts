@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAssistantMessageEventStream, type AssistantMessageEvent } from "@earendil-works/pi-ai";
-import { PiStreamWriter } from "../../src/stream-writer.js";
-import { SONNET } from "../fixtures/pi-host.js";
+import { PiStreamWriter } from "../../src/stream-writer.ts";
+import { SONNET } from "../fixtures/pi-host.ts";
 
 async function drain(stream: ReturnType<typeof createAssistantMessageEventStream>): Promise<AssistantMessageEvent[]> {
     const events: AssistantMessageEvent[] = [];

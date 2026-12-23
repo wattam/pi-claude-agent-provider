@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
-import { ACCOUNT_CHANGED } from "../../src/messages.js";
-import type { ContinuationRecord } from "../../src/record.js";
+import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.ts";
+import { ACCOUNT_CHANGED } from "../../src/messages.ts";
+import type { ContinuationRecord } from "../../src/record.ts";
 import {
     assertInOrder, FOCUS, OLD, RECENT, startCompactionPi, SUMMARY, summarize, userText,
-} from "../fixtures/compaction-pi.js";
-import { ACCOUNT_B } from "../fixtures/fake-claude.js";
-import { captureTimers, eventually, READ_TOOL, startPi, toolCallsOf } from "../fixtures/pi-host.js";
+} from "../fixtures/compaction-pi.ts";
+import { ACCOUNT_B } from "../fixtures/fake-claude.ts";
+import { captureTimers, eventually, READ_TOOL, startPi, toolCallsOf } from "../fixtures/pi-host.ts";
 
 const TOOL_TURN = "Inspect the records before deploying.";
 const STEERING = "Steer toward the staging environment.";

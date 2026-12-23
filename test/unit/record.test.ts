@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { readRecord, type ContinuationRecord } from "../../src/record.js";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
+import { readRecord, type ContinuationRecord } from "../../src/record.ts";
 
 const HASH = "c".repeat(64);
 

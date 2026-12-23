@@ -1,10 +1,10 @@
 import type { EffortLevel, Query } from "@anthropic-ai/claude-agent-sdk";
 import { isModelType, type Model, type ModelsStoreEntry, type ThinkingLevelMap } from "@earendil-works/pi-ai";
-import { deferred } from "./async.js";
+import { deferred } from "./async.ts";
 import {
     API_ID, DISCOVERY_TIMEOUT_MS, FALLBACK_CONTEXT_WINDOW, FALLBACK_MAX_TOKENS, MODEL_BASE_URL, PROVIDER_ID,
-} from "./constants.js";
-import type { Probe } from "./probe.js";
+} from "./constants.ts";
+import type { Probe } from "./probe.ts";
 
 export interface CatalogEntry {
     id: string;

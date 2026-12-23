@@ -1,5 +1,5 @@
-import { MIN_CLAUDE_CODE_VERSION } from "./constants.js";
-import { tooOld } from "./messages.js";
+import { MIN_CLAUDE_CODE_VERSION } from "./constants.ts";
+import { tooOld } from "./messages.ts";
 
 /** Compares dot-separated release numbers; a pre-release or build suffix is ignored. */
 export function atLeast(version: string, minimum: string): boolean {

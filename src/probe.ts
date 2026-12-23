@@ -1,10 +1,10 @@
 import type { Query, SDKControlInitializeResponse, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { deadline, deferred } from "./async.js";
-import { STARTUP_TIMEOUT_MS } from "./constants.js";
-import { ChildLauncher, type ClaudeIO } from "./io.js";
-import { STARTUP_TIMEOUT, withLastOutput } from "./messages.js";
-import { baseOptions } from "./query-options.js";
-import { loadSdk } from "./sdk.js";
+import { deadline, deferred } from "./async.ts";
+import { STARTUP_TIMEOUT_MS } from "./constants.ts";
+import { ChildLauncher, type ClaudeIO } from "./io.ts";
+import { STARTUP_TIMEOUT, withLastOutput } from "./messages.ts";
+import { baseOptions } from "./query-options.ts";
+import { loadSdk } from "./sdk.ts";
 
 export interface Probe {
     query: Query;

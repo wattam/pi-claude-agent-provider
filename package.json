@@ -41,12 +41,11 @@
         "@types/node": "26.6.12"
     },
     "scripts": {
-        "link:host": "node scripts/link-host.mjs",
+        "link:host": "node scripts/link-host.ts",
         "tsc": "npx --yes --include=optional --package typescript@7.1.2 -- tsc",
         "typecheck": "npm run -s tsc -- -p tsconfig.json --noEmit",
-        "build:test": "npm run -s tsc -- -p tsconfig.test.json",
-        "test": "npm run build:test && node scripts/run-tests.mjs all",
-        "test:unit": "npm run build:test && node scripts/run-tests.mjs unit",
-        "test:integration": "npm run build:test && node scripts/run-tests.mjs integration"
+        "test": "node scripts/run-tests.ts all",
+        "test:unit": "node scripts/run-tests.ts unit",
+        "test:integration": "node scripts/run-tests.ts integration"
     }
 }

@@ -3,8 +3,8 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { STDERR_TAIL_CHARS } from "../../src/constants.js";
-import { ChildLauncher, childEnv, realIO } from "../../src/io.js";
+import { STDERR_TAIL_CHARS } from "../../src/constants.ts";
+import { ChildLauncher, childEnv, realIO } from "../../src/io.ts";
 
 const ROUTING_VARIABLES = [
     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_SKIP_BEDROCK_AUTH",

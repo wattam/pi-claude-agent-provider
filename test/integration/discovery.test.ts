@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Model, ModelsPublication, ModelsStoreEntry, RefreshModelsContext } from "@earendil-works/pi-ai";
-import { toPiModel } from "../../src/catalog.js";
-import { realIO, type ClaudeIO } from "../../src/io.js";
-import { FakeClaude } from "../fixtures/fake-claude.js";
-import { eventually, PiHost } from "../fixtures/pi-host.js";
+import { toPiModel } from "../../src/catalog.ts";
+import { realIO, type ClaudeIO } from "../../src/io.ts";
+import { FakeClaude } from "../fixtures/fake-claude.ts";
+import { eventually, PiHost } from "../fixtures/pi-host.ts";
 
 interface Refresh {
     context: RefreshModelsContext;

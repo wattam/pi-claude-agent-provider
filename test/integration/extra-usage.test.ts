@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
-import { extraUsageBlocked, extraUsageStopped, extraUsageWarning } from "../../src/messages.js";
-import { ACCOUNT_B, type FakeClaude } from "../fixtures/fake-claude.js";
+import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.ts";
+import { extraUsageBlocked, extraUsageStopped, extraUsageWarning } from "../../src/messages.ts";
+import { ACCOUNT_B, type FakeClaude } from "../fixtures/fake-claude.ts";
 import {
     captureTimers, Chat, CWD, eventually, PiHost, startPi, terminalEvents, toolCallsOf,
-} from "../fixtures/pi-host.js";
+} from "../fixtures/pi-host.ts";
 
 type Json = Record<string, unknown>;
 

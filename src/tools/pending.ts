@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { deferred, type Deferred } from "../async.js";
+import { deferred, type Deferred } from "../async.ts";
 
 export interface PendingTools {
     expect(id: string, sdkName: string): void;

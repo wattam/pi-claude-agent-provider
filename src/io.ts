@@ -2,8 +2,8 @@ import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { AUTH_STATUS_TIMEOUT_MS, PROMPT_CACHE_TTL_VARIABLE, STDERR_TAIL_CHARS } from "./constants.js";
-import { loadSdk } from "./sdk.js";
+import { AUTH_STATUS_TIMEOUT_MS, PROMPT_CACHE_TTL_VARIABLE, STDERR_TAIL_CHARS } from "./constants.ts";
+import { loadSdk } from "./sdk.ts";
 
 /** Process and filesystem access the adapter needs; tests replace it with a controlled Claude Code fixture. */
 export interface ClaudeIO {
@@ -27,10 +27,13 @@ export interface ClaudeIO {
  * starts routes its launch through `launch`.
  */
 export class ChildLauncher {
+    private readonly spawn: ClaudeIO["spawn"];
     private child: SpawnedProcess | undefined;
     private text = "";
 
-    constructor(private readonly spawn: ClaudeIO["spawn"]) {}
+    constructor(spawn: ClaudeIO["spawn"]) {
+        this.spawn = spawn;
+    }
 
     readonly launch = (options: SpawnOptions): SpawnedProcess => {
         this.child = this.spawn(options, (chunk) => {

@@ -4,9 +4,9 @@ import {
     getCurrentSystemMessage, getSystemMessageText,
     type AssistantMessage, type ImageContent, type Message, type TextContent, type ToolResultMessage, type UserMessage,
 } from "@earendil-works/pi-ai";
-import { PROVIDER_ID } from "./constants.js";
-import { HANDOFF, HISTORY_CHANGED, NO_NEW_INPUT, unsupportedImage } from "./messages.js";
-import type { Checkpoint, ContinuationRecord } from "./record.js";
+import { PROVIDER_ID } from "./constants.ts";
+import { HANDOFF, HISTORY_CHANGED, NO_NEW_INPUT, unsupportedImage } from "./messages.ts";
+import type { Checkpoint, ContinuationRecord } from "./record.ts";
 
 export type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
 export type ConversationMessage = UserMessage | AssistantMessage | ToolResultMessage;

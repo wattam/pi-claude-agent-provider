@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { McpSdkServerConfigWithInstance, Options } from "@anthropic-ai/claude-agent-sdk";
-import { ChildLauncher } from "../../src/io.js";
-import { baseOptions, oneShotOptions, sessionOptions } from "../../src/query-options.js";
-import { EXECUTABLE, FakeClaude } from "../fixtures/fake-claude.js";
+import { ChildLauncher } from "../../src/io.ts";
+import { baseOptions, oneShotOptions, sessionOptions } from "../../src/query-options.ts";
+import { EXECUTABLE, FakeClaude } from "../fixtures/fake-claude.ts";
 
 const fake = new FakeClaude();
 const env = { PATH: "/usr/bin" };

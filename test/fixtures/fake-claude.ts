@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import type { AccountInfo, ModelInfo, SDKAssistantMessageError, SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ClaudeIO } from "../../src/io.js";
+import type { ClaudeIO } from "../../src/io.ts";
 
 // Controlled stand-in for the `claude` CLI. It speaks the SDK stream-json stdio protocol, so the real
 // Agent SDK, MCP bridge, and hooks run unchanged between the adapter and this fixture.
@@ -154,6 +154,8 @@ export class FakeClaude {
 }
 
 export class FakeProcess extends EventEmitter {
+    readonly fake: FakeClaude;
+    readonly options: SpawnOptions;
     readonly stdin = new PassThrough();
     readonly stdout = new PassThrough();
     killed = false;
@@ -183,8 +185,10 @@ export class FakeProcess extends EventEmitter {
     private draining = false;
     current: FakeTurn | undefined;
 
-    constructor(readonly fake: FakeClaude, readonly options: SpawnOptions) {
+    constructor(fake: FakeClaude, options: SpawnOptions) {
         super();
+        this.fake = fake;
+        this.options = options;
         for (const arg of options.args) {
             const match = /^--([^=]+)(?:=([\s\S]*))?$/.exec(arg);
             if (match) this.flags.set(match[1], match[2] ?? "");
@@ -385,6 +389,8 @@ export class FakeProcess extends EventEmitter {
 }
 
 export class FakeTurn {
+    readonly process: FakeProcess;
+    readonly message: FakeUserMessage;
     readonly injected: FakeUserMessage[] = [];
     finished = false;
     failure: Error | undefined;
@@ -395,7 +401,10 @@ export class FakeTurn {
         input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
     };
 
-    constructor(readonly process: FakeProcess, readonly message: FakeUserMessage) {}
+    constructor(process: FakeProcess, message: FakeUserMessage) {
+        this.process = process;
+        this.message = message;
+    }
 
     get signal(): AbortSignal {
         return this.controller.signal;

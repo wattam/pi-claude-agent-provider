@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ABORTED } from "../../src/messages.js";
-import type { FakeTurn } from "../fixtures/fake-claude.js";
-import { eventually, startPi, terminalEvents, textOf, toolCallsOf } from "../fixtures/pi-host.js";
+import { ABORTED } from "../../src/messages.ts";
+import type { FakeTurn } from "../fixtures/fake-claude.ts";
+import { eventually, startPi, terminalEvents, textOf, toolCallsOf } from "../fixtures/pi-host.ts";
 
 async function partialThenWait(turn: FakeTurn): Promise<void> {
     turn.streamEvent({ type: "message_start", message: {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { namingConversation, namingTranscript, normalizeName } from "../../src/session-name.js";
+import { namingConversation, namingTranscript, normalizeName } from "../../src/session-name.ts";
 
 function message(role: string, content: unknown): SessionEntry {
     return { type: "message", id: role, parentId: null, timestamp: "", message: { role, content } } as unknown as SessionEntry;

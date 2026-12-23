@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { getSupportedThinkingLevels, type AnyModel } from "@earendil-works/pi-ai";
-import { discoverCatalog, restoreStored, thinkingLevelMap, toPiModel } from "../../src/catalog.js";
-import { DISCOVERY_TIMEOUT_MS } from "../../src/constants.js";
-import type { Probe } from "../../src/probe.js";
-import { DEFAULT_MODELS } from "../fixtures/fake-claude.js";
+import { discoverCatalog, restoreStored, thinkingLevelMap, toPiModel } from "../../src/catalog.ts";
+import { DISCOVERY_TIMEOUT_MS } from "../../src/constants.ts";
+import type { Probe } from "../../src/probe.ts";
+import { DEFAULT_MODELS } from "../fixtures/fake-claude.ts";
 
 interface ProbeLog {
     setModel: string[];

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { contentText, type AssistantMessage, type ToolResultMessage, type UserMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { currentConversation, isBranchUnchangedSinceRecord, proveHistory } from "../../src/continuation-history.js";
-import { HISTORY_CHANGED } from "../../src/messages.js";
-import type { ContinuationRecord } from "../../src/record.js";
-import { prefixHash, type ConversationMessage } from "../../src/transcript.js";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
+import { currentConversation, isBranchUnchangedSinceRecord, proveHistory } from "../../src/continuation-history.ts";
+import { HISTORY_CHANGED } from "../../src/messages.ts";
+import type { ContinuationRecord } from "../../src/record.ts";
+import { prefixHash, type ConversationMessage } from "../../src/transcript.ts";
 
 const user = (content: UserMessage["content"], timestamp = 1): UserMessage => ({ role: "user", content, timestamp });
 const summary = "Saved Pi summary";

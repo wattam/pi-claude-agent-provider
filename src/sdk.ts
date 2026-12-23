@@ -1,4 +1,4 @@
-import { SDK_MISSING } from "./messages.js";
+import { SDK_MISSING } from "./messages.ts";
 
 export type ClaudeSdk = typeof import("@anthropic-ai/claude-agent-sdk");
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Provider } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import extension from "../../index.js";
+import extension from "../../index.ts";
 
 test("Claude Agent provider registration on Linux", async (t) => {
     const original = process.platform;

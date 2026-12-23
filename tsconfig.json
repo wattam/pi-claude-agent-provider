@@ -13,12 +13,17 @@
             "node"
         ],
         "rootDir": ".",
+        "allowImportingTsExtensions": true,
+        "erasableSyntaxOnly": true,
+        "verbatimModuleSyntax": true,
         "forceConsistentCasingInFileNames": true,
         "skipLibCheck": true,
         "noEmit": true
     },
     "include": [
         "index.ts",
-        "src/**/*.ts"
+        "src/**/*.ts",
+        "test/**/*.ts",
+        "scripts/**/*.ts"
     ]
 }

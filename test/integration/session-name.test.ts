@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { AUTO_SESSION_NAME_SETTING, NAMING_TIMEOUT_MS } from "../../src/constants.js";
-import { extraUsageBlocked, extraUsageWarning } from "../../src/messages.js";
-import { NAME_SYSTEM_PROMPT } from "../../src/session-name.js";
-import type { FakeTurn } from "../fixtures/fake-claude.js";
+import { AUTO_SESSION_NAME_SETTING, NAMING_TIMEOUT_MS } from "../../src/constants.ts";
+import { extraUsageBlocked, extraUsageWarning } from "../../src/messages.ts";
+import { NAME_SYSTEM_PROMPT } from "../../src/session-name.ts";
+import type { FakeTurn } from "../fixtures/fake-claude.ts";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { captureTimers, eventually, OPUS, SONNET, startPi, type PiFixture } from "../fixtures/pi-host.js";
+import { captureTimers, eventually, OPUS, SONNET, startPi, type PiFixture } from "../fixtures/pi-host.ts";
 
 const NAME_USAGE = { input_tokens: 31, output_tokens: 7 };
 const RESOLVED_SONNET = "claude-sonnet-4-6";

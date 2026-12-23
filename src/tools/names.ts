@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Tool } from "@earendil-works/pi-ai";
-import { TOOL_PREFIX } from "../constants.js";
+import { TOOL_PREFIX } from "../constants.ts";
 
 /** An MCP-safe tool name that fits the SDK's 64-character limit after `TOOL_PREFIX`. */
 export function shortName(name: string): string {

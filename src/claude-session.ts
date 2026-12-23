@@ -3,12 +3,12 @@ import { ReadableStream, type ReadableStreamDefaultController } from "node:strea
 import type {
     AccountInfo, EffortLevel, Options, Query, SDKMessage, SDKRateLimitInfo, SDKResultMessage, SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { deadline, deferred, type Deferred } from "./async.js";
-import { INTERRUPT_TIMEOUT_MS } from "./constants.js";
-import type { ChildLauncher } from "./io.js";
-import { INTERRUPT_TIMEOUT, stopped } from "./messages.js";
-import { loadSdk } from "./sdk.js";
-import type { ContentBlock } from "./transcript.js";
+import { deadline, deferred, type Deferred } from "./async.ts";
+import { INTERRUPT_TIMEOUT_MS } from "./constants.ts";
+import type { ChildLauncher } from "./io.ts";
+import { INTERRUPT_TIMEOUT, stopped } from "./messages.ts";
+import { loadSdk } from "./sdk.ts";
+import type { ContentBlock } from "./transcript.ts";
 
 export interface InitInfo {
     version: string | undefined;

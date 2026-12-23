@@ -3,9 +3,9 @@ import {
     contentText, getSupportedThinkingLevels, type Api, type AssistantMessage, type Model, type UserMessage,
 } from "@earendil-works/pi-ai";
 import type { SessionEntry, UsageRecord } from "@earendil-works/pi-coding-agent";
-import { MAX_NAMING_ATTEMPTS, NAMING_TIMEOUT_MS } from "./constants.js";
-import { truncateReason } from "./messages.js";
-import type { NameRequest } from "./session-runtime.js";
+import { MAX_NAMING_ATTEMPTS, NAMING_TIMEOUT_MS } from "./constants.ts";
+import { truncateReason } from "./messages.ts";
+import type { NameRequest } from "./session-runtime.ts";
 
 const MAX_TRANSCRIPT_CHARS = 12_000;
 const MAX_NAME_CHARS = 64;
@@ -115,11 +115,14 @@ export interface NamerDeps {
 
 /** Names one Pi session at most once, with at most `MAX_NAMING_ATTEMPTS` model requests and one at a time. */
 export class SessionNamer {
+    private readonly deps: NamerDeps;
     private attempts = 0;
     private running: AbortController | undefined;
     private lastWarning: string | undefined;
 
-    constructor(private readonly deps: NamerDeps) {}
+    constructor(deps: NamerDeps) {
+        this.deps = deps;
+    }
 
     async run(model: Model<Api>, branch: readonly SessionEntry[]): Promise<void> {
         const { deps } = this;

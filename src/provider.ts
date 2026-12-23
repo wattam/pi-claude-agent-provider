@@ -4,25 +4,32 @@ import {
     createAssistantMessageEventStream, getCurrentTools, type Api,
     type AssistantMessageEventStream, type AuthResult, type Model, type Provider, type ProviderHeaders, type SimpleStreamOptions, type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { discoverCatalog, restoreStored, toPiModel } from "./catalog.js";
-import { API_ID, AUTH_SOURCE, MODEL_BASE_URL, PROVIDER_ID, PROVIDER_NAME } from "./constants.js";
-import { childEnv, type ClaudeIO } from "./io.js";
-import { STANDALONE } from "./messages.js";
-import { withProbe } from "./probe.js";
-import type { SessionRuntime } from "./session-runtime.js";
-import { PiStreamWriter } from "./stream-writer.js";
-import { claudeSystemPrompt, conversationMessages } from "./transcript.js";
-import { errorMessage } from "./values.js";
+import { discoverCatalog, restoreStored, toPiModel } from "./catalog.ts";
+import { API_ID, AUTH_SOURCE, MODEL_BASE_URL, PROVIDER_ID, PROVIDER_NAME } from "./constants.ts";
+import { childEnv, type ClaudeIO } from "./io.ts";
+import { STANDALONE } from "./messages.ts";
+import { withProbe } from "./probe.ts";
+import type { SessionRuntime } from "./session-runtime.ts";
+import { PiStreamWriter } from "./stream-writer.ts";
+import { claudeSystemPrompt, conversationMessages } from "./transcript.ts";
+import { errorMessage } from "./values.ts";
 
 const DISPATCH_HEADER = "x-pi-claude-agent-compaction-dispatch";
 const DISPATCH_RECEIPT = Symbol("claude-agent-provider.compaction-dispatch");
 
 /** Bind each summary request's private auth receipt to the headers passed through Pi's agent stream hook. */
 export class CompactionScope {
+    readonly modelId: string;
+    readonly leafId: string;
+    readonly signal: AbortSignal;
     private readonly pending = new Map<string, object>();
     private readonly dispatched = new WeakMap<ProviderHeaders, object>();
 
-    constructor(readonly modelId: string, readonly leafId: string, readonly signal: AbortSignal) {}
+    constructor(modelId: string, leafId: string, signal: AbortSignal) {
+        this.modelId = modelId;
+        this.leafId = leafId;
+        this.signal = signal;
+    }
 
     issueAuth(): AuthResult {
         const id = randomUUID();

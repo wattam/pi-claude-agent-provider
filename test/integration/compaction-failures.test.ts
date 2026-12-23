@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
-import { extraUsageBlocked, extraUsageWarning } from "../../src/messages.js";
-import { FOCUS, startCompactionPi, STANDALONE_MESSAGE, SUMMARY, summarize } from "../fixtures/compaction-pi.js";
-import type { FakeTurn } from "../fixtures/fake-claude.js";
-import { captureTimers, eventually } from "../fixtures/pi-host.js";
+import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.ts";
+import { extraUsageBlocked, extraUsageWarning } from "../../src/messages.ts";
+import { FOCUS, startCompactionPi, STANDALONE_MESSAGE, SUMMARY, summarize } from "../fixtures/compaction-pi.ts";
+import type { FakeTurn } from "../fixtures/fake-claude.ts";
+import { captureTimers, eventually } from "../fixtures/pi-host.ts";
 
 const EMPTY = /returned an empty compaction summary/i;
 const INCOMPLETE = /did not complete the compaction summary/i;

@@ -1,10 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { API_ID, AUTO_SESSION_NAME_SETTING, PROMPT_CACHE_TTL_SETTING, PROVIDER_ID, STATE_ENTRY_TYPE } from "./constants.js";
-import { ExtraUsageGuard } from "./extra-usage.js";
-import { realIO, type ClaudeIO } from "./io.js";
-import { CompactionScope, createClaudeAgentProvider, type ActiveSession } from "./provider.js";
-import { SessionNamer } from "./session-name.js";
-import { SessionRuntime } from "./session-runtime.js";
+import { API_ID, AUTO_SESSION_NAME_SETTING, PROMPT_CACHE_TTL_SETTING, PROVIDER_ID, STATE_ENTRY_TYPE } from "./constants.ts";
+import { ExtraUsageGuard } from "./extra-usage.ts";
+import { realIO, type ClaudeIO } from "./io.ts";
+import { CompactionScope, createClaudeAgentProvider, type ActiveSession } from "./provider.ts";
+import { SessionNamer } from "./session-name.ts";
+import { SessionRuntime } from "./session-runtime.ts";
 
 // The extra-usage guard lives for the Pi process: session replacement and /reload re-run this factory with a fresh
 // module, so the guard is kept on globalThis and created only when absent.

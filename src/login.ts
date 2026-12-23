@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { ClaudeIO } from "./io.js";
-import { NOT_LOGGED_IN, authStatusFailed, truncateReason, unsupportedRoute } from "./messages.js";
-import { errorMessage, isObject } from "./values.js";
+import type { ClaudeIO } from "./io.ts";
+import { NOT_LOGGED_IN, authStatusFailed, truncateReason, unsupportedRoute } from "./messages.ts";
+import { errorMessage, isObject } from "./values.ts";
 
 export interface LoginIdentity {
     /** SHA-256 digest of the login email and organization id; the only identity persisted. */

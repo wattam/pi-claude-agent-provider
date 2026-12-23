@@ -9,10 +9,10 @@ import {
     type AgentSession, type AgentSessionEvent, type CustomEntry, type ExtensionFactory, type SessionBeforeCompactEvent,
     type SessionCompactFailedEvent, type SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { registerClaudeAgent } from "../../src/extension.js";
-import { FakeClaude, type FakeProcess, type FakeTurn } from "./fake-claude.js";
-import { PiHost, SONNET } from "./pi-host.js";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
+import { registerClaudeAgent } from "../../src/extension.ts";
+import { FakeClaude, type FakeProcess, type FakeTurn } from "./fake-claude.ts";
+import { PiHost, SONNET } from "./pi-host.ts";
 
 export const SUMMARY = "Deployment target: staging-eu.";
 export const OLD = `Set the deployment target to staging-eu. ${"Older deployment notes. ".repeat(60)}`;

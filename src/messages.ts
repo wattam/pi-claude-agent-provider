@@ -1,4 +1,4 @@
-import { INTERRUPT_TIMEOUT_MS, MIN_CLAUDE_CODE_VERSION, REASON_MAX_CHARS } from "./constants.js";
+import { INTERRUPT_TIMEOUT_MS, MIN_CLAUDE_CODE_VERSION, REASON_MAX_CHARS } from "./constants.ts";
 
 export const NOT_INSTALLED = "Claude Code is not installed or `claude` is not on PATH. Install Claude Code, run "
     + "`claude auth login` in a terminal, then retry.";

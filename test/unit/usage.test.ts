@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { NonNullableUsage } from "@anthropic-ai/claude-agent-sdk";
 import type { Usage } from "@earendil-works/pi-ai";
-import { UsageTracker } from "../../src/usage.js";
+import { UsageTracker } from "../../src/usage.ts";
 
 type SdkUsage = Parameters<UsageTracker["update"]>[1];
 

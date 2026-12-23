@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { contentText, createAssistantMessageEventStream, normalizeContext, type Model, type Provider } from "@earendil-works/pi-ai";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { ACCOUNT_CHANGED, HISTORY_CHANGED } from "../../src/messages.js";
-import type { ContinuationRecord } from "../../src/record.js";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
+import { ACCOUNT_CHANGED, HISTORY_CHANGED } from "../../src/messages.ts";
+import type { ContinuationRecord } from "../../src/record.ts";
 import {
     assertInOrder, FOCUS, OLD, RECENT, startCompactionPi, STANDALONE_MESSAGE, SUMMARY, summarize, userText,
-} from "../fixtures/compaction-pi.js";
-import { OPUS, READ_TOOL, SONNET } from "../fixtures/pi-host.js";
+} from "../fixtures/compaction-pi.ts";
+import { OPUS, READ_TOOL, SONNET } from "../fixtures/pi-host.ts";
 
 const CHATS = (pi: Awaited<ReturnType<typeof startCompactionPi>>) => pi.fake.sessionProcesses.flatMap(child => child.turns);
 const NEXT = "Check the staging deployment next.";

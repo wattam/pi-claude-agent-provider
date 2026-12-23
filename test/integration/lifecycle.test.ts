@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { IDLE_STOP_MS } from "../../src/constants.js";
-import { STANDALONE_MESSAGE } from "../fixtures/compaction-pi.js";
-import { FakeClaude } from "../fixtures/fake-claude.js";
+import { IDLE_STOP_MS } from "../../src/constants.ts";
+import { STANDALONE_MESSAGE } from "../fixtures/compaction-pi.ts";
+import { FakeClaude } from "../fixtures/fake-claude.ts";
 import {
     captureTimers, eventually, PiHost, SONNET, startPi, terminalEvents, textOf, toolCallsOf,
-} from "../fixtures/pi-host.js";
+} from "../fixtures/pi-host.ts";
 
 test("the factory registers one Claude Agent provider without starting processes or timers", (t) => {
     const fake = new FakeClaude();
@@ -55,7 +55,7 @@ test("standalone calls such as session naming fail without starting Claude Code"
 });
 
 test("provider guidance distinguishes Pi compaction from unsupported standalone calls", async () => {
-    const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8");
+    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
     assert.match(readme, /`\/compact \[instructions\]`/);
     const limitations = readme.split("\n## Limitations\n")[1]?.split("\n## ")[0];
     assert.ok(limitations);
@@ -65,7 +65,7 @@ test("provider guidance distinguishes Pi compaction from unsupported standalone 
 });
 
 test("provider limitations describe context-hook edits as a rebuild instead of unsupported history", async () => {
-    const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8");
+    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
     const limitations = readme.split("\n## Limitations\n")[1]?.split("\n## ")[0];
     assert.ok(limitations);
     assert.doesNotMatch(limitations, /edited history/i);

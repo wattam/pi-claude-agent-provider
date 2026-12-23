@@ -1,9 +1,9 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { contentText, type Api, type Model } from "@earendil-works/pi-ai";
-import type { ClaudeSession } from "./claude-session.js";
-import { ClaudeStreamConverter } from "./converter.js";
-import { oneShotEmpty, oneShotIncomplete, oneShotToolCall, type OneShotTask } from "./messages.js";
-import type { PiStreamWriter } from "./stream-writer.js";
+import type { ClaudeSession } from "./claude-session.ts";
+import { ClaudeStreamConverter } from "./converter.ts";
+import { oneShotEmpty, oneShotIncomplete, oneShotToolCall, type OneShotTask } from "./messages.ts";
+import type { PiStreamWriter } from "./stream-writer.ts";
 
 function toolStop(reason: string | null): boolean {
     return reason === "tool_use" || reason === "deferred_tool_use";

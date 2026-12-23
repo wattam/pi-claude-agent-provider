@@ -6,12 +6,12 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ToolListChangedNotificationSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { toToolDeclaration, type Tool, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
-import { piToolName, shortName } from "../../src/tools/names.js";
-import { createPendingTools } from "../../src/tools/pending.js";
-import { toCallToolResult } from "../../src/tools/results.js";
-import { createToolHooks, createToolServer } from "../../src/tools/server.js";
-import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
-import { BASH_TOOL, READ_TOOL, captureTimers, eventually } from "../fixtures/pi-host.js";
+import { piToolName, shortName } from "../../src/tools/names.ts";
+import { createPendingTools } from "../../src/tools/pending.ts";
+import { toCallToolResult } from "../../src/tools/results.ts";
+import { createToolHooks, createToolServer } from "../../src/tools/server.ts";
+import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.ts";
+import { BASH_TOOL, READ_TOOL, captureTimers, eventually } from "../fixtures/pi-host.ts";
 
 const LIMIT = 64 - "mcp__pi__".length;
 const CANCELLED: CallToolResult = { isError: true, content: [{ type: "text", text: "Cancelled by user." }] };

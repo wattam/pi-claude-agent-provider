@@ -1,4 +1,4 @@
-import { FakeClaude } from "./fake-claude.js";
+import { FakeClaude } from "./fake-claude.ts";
 
 // Run the protocol fixture across real OS pipes. Never starts Claude Code or submits inference.
 const child = new FakeClaude().spawn({

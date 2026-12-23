@@ -15,12 +15,12 @@ import {
 } from "@earendil-works/pi-ai";
 import { SessionManager, type ExtensionAPI, type ExtensionContext, type UsageRecord } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { toPiModel } from "../../src/catalog.js";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { registerClaudeAgent } from "../../src/extension.js";
-import type { ClaudeIO } from "../../src/io.js";
-import type { ContinuationRecord } from "../../src/record.js";
-import { FakeClaude } from "./fake-claude.js";
+import { toPiModel } from "../../src/catalog.ts";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
+import { registerClaudeAgent } from "../../src/extension.ts";
+import type { ClaudeIO } from "../../src/io.ts";
+import type { ContinuationRecord } from "../../src/record.ts";
+import { FakeClaude } from "./fake-claude.ts";
 
 // The extension keeps the extra-usage guard on globalThis under this key for the Pi process lifetime.
 export const GUARD_KEY = Symbol.for("claude-agent-provider.extra-usage-guard");
@@ -47,6 +47,9 @@ export interface Notification {
 
 /** Simulates one Pi process: factory runs, lifecycle events, provider registration, and session entries. */
 export class PiHost {
+    readonly io: ClaudeIO;
+    sessionManager: SessionManager;
+    hasUI: boolean;
     readonly notifications: Notification[] = [];
     readonly usage: UsageRecord[] = [];
     settings: Record<string, unknown> = {};
@@ -57,10 +60,14 @@ export class PiHost {
     private handlers = new Map<string, Handler[]>();
 
     constructor(
-        readonly io: ClaudeIO,
-        public sessionManager: SessionManager = SessionManager.inMemory(CWD),
-        public hasUI = true,
-    ) {}
+        io: ClaudeIO,
+        sessionManager: SessionManager = SessionManager.inMemory(CWD),
+        hasUI: boolean = true,
+    ) {
+        this.io = io;
+        this.sessionManager = sessionManager;
+        this.hasUI = hasUI;
+    }
 
     /** Forget process-scoped state, as a fresh Pi process would. */
     static newProcess(): void {
@@ -176,12 +183,15 @@ export interface StreamRun {
 
 /** One Pi chat transcript sent through the provider the way Pi's agent loop sends it. */
 export class Chat {
+    readonly host: PiHost;
     readonly messages: Message[] = [];
     systemPrompt = "You are Pi. Follow the loaded AGENTS.md and CLAUDE.md instructions.";
     tools: Tool[] = [READ_TOOL];
     model: Model<string> = SONNET;
 
-    constructor(readonly host: PiHost) {}
+    constructor(host: PiHost) {
+        this.host = host;
+    }
 
     user(content: UserMessage["content"]): this {
         this.messages.push({ role: "user", content, timestamp: Date.now() });

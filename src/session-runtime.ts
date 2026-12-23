@@ -7,35 +7,35 @@ import {
 } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { deadline } from "./async.js";
-import { startClaudeSession, type ClaudeSession } from "./claude-session.js";
-import { IDLE_STOP_MS, INTERRUPT_TIMEOUT_MS, STARTUP_TIMEOUT_MS, TOOL_SERVER_NAME } from "./constants.js";
+import { deadline } from "./async.ts";
+import { startClaudeSession, type ClaudeSession } from "./claude-session.ts";
+import { IDLE_STOP_MS, INTERRUPT_TIMEOUT_MS, STARTUP_TIMEOUT_MS, TOOL_SERVER_NAME } from "./constants.ts";
 import {
     awaitsToolResults, currentConversation, hasDescendantCompaction, hasHistoryTransition, isBranchUnchangedSinceRecord, proveHistory,
-} from "./continuation-history.js";
-import { ClaudeStreamConverter } from "./converter.js";
-import { ExtraUsageTracker, type ExtraUsageGuard } from "./extra-usage.js";
-import { ChildLauncher, childEnv, type ClaudeIO } from "./io.js";
-import { readLoginIdentity, type LoginIdentity } from "./login.js";
+} from "./continuation-history.ts";
+import { ClaudeStreamConverter } from "./converter.ts";
+import { ExtraUsageTracker, type ExtraUsageGuard } from "./extra-usage.ts";
+import { ChildLauncher, childEnv, type ClaudeIO } from "./io.ts";
+import { readLoginIdentity, type LoginIdentity } from "./login.ts";
 import {
     ABORTED, ACCOUNT_CHANGED, BRIDGE_FAILED, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD, INVALID_STATE, NOT_INSTALLED, STANDALONE,
     STARTUP_TIMEOUT, TOOLS_NOT_REFRESHED, TRANSCRIPT_LOST, TRANSCRIPT_MISSING, extraUsageBlocked, extraUsageStopped, extraUsageWarning,
     oneShotIncomplete, unsupportedRoute, type OneShotTask,
-} from "./messages.js";
-import { checkOneShotTools, readOneShot } from "./one-shot.js";
-import { baseOptions, oneShotOptions, sessionOptions } from "./query-options.js";
-import { readRecord, type Checkpoint, type ContinuationRecord } from "./record.js";
-import { PiStreamWriter } from "./stream-writer.js";
-import { piToolName } from "./tools/names.js";
-import { createPendingTools, type PendingTools } from "./tools/pending.js";
-import { toCallToolResult } from "./tools/results.js";
-import { createToolHooks, createToolServer, type ToolServer } from "./tools/server.js";
+} from "./messages.ts";
+import { checkOneShotTools, readOneShot } from "./one-shot.ts";
+import { baseOptions, oneShotOptions, sessionOptions } from "./query-options.ts";
+import { readRecord, type Checkpoint, type ContinuationRecord } from "./record.ts";
+import { PiStreamWriter } from "./stream-writer.ts";
+import { piToolName } from "./tools/names.ts";
+import { createPendingTools, type PendingTools } from "./tools/pending.ts";
+import { toCallToolResult } from "./tools/results.ts";
+import { createToolHooks, createToolServer, type ToolServer } from "./tools/server.ts";
 import {
     continuesCheckpoint, editedReplayBoundary, matchContinuation, matchesCheckpoint, prefixHash, renderInput, renderPlain, sameConversation,
     type ContentBlock, type ContinuationPlan, type ConversationMessage,
-} from "./transcript.js";
-import { errorMessage, isObject } from "./values.js";
-import { startupError, versionError } from "./version.js";
+} from "./transcript.ts";
+import { errorMessage, isObject } from "./values.ts";
+import { startupError, versionError } from "./version.ts";
 
 export interface TurnRequest {
     model: Model<Api>;
@@ -153,6 +153,7 @@ function isPayloadLike(value: unknown, original: TurnPayload): value is TurnPayl
  * boundary stays parked until the next request delivers Pi's results or the agent settles.
  */
 export class SessionRuntime {
+    private readonly deps: RuntimeDeps;
     private live: Live | undefined;
     /** Parked tool calls interrupted to replace the Claude Code process; their results arrive in the next checkpoint. */
     private restartedToolCalls: readonly string[] = [];
@@ -162,7 +163,9 @@ export class SessionRuntime {
     private readonly shutdownController = new AbortController();
     private shutdownDone: Promise<void> | undefined;
 
-    constructor(private readonly deps: RuntimeDeps) {}
+    constructor(deps: RuntimeDeps) {
+        this.deps = deps;
+    }
 
     run(request: TurnRequest, writer: PiStreamWriter): Promise<void> {
         return this.runSerialized(() => this.turn(request, writer));

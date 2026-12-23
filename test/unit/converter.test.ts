@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { SDKMessage, SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import { createAssistantMessageEventStream, type Usage } from "@earendil-works/pi-ai";
-import { ClaudeStreamConverter } from "../../src/converter.js";
-import { AUTH_EXPIRED, billingError, incomplete, quotaExceeded, serverError } from "../../src/messages.js";
-import { PiStreamWriter } from "../../src/stream-writer.js";
-import { BASH_TOOL, READ_TOOL, SONNET } from "../fixtures/pi-host.js";
+import { ClaudeStreamConverter } from "../../src/converter.ts";
+import { AUTH_EXPIRED, billingError, incomplete, quotaExceeded, serverError } from "../../src/messages.ts";
+import { PiStreamWriter } from "../../src/stream-writer.ts";
+import { BASH_TOOL, READ_TOOL, SONNET } from "../fixtures/pi-host.ts";
 
 type Json = Record<string, unknown>;
 

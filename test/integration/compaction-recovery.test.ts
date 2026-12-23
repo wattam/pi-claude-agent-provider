@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
-import { ACCOUNT_CHANGED, HISTORY_CHANGED } from "../../src/messages.js";
-import { assertInOrder, OLD, RECENT, startCompactionPi, SUMMARY, summarize, userText } from "../fixtures/compaction-pi.js";
-import { ACCOUNT_B, type FakeTurn } from "../fixtures/fake-claude.js";
-import { eventually } from "../fixtures/pi-host.js";
+import { ACCOUNT_CHANGED, HISTORY_CHANGED } from "../../src/messages.ts";
+import { assertInOrder, OLD, RECENT, startCompactionPi, SUMMARY, summarize, userText } from "../fixtures/compaction-pi.ts";
+import { ACCOUNT_B, type FakeTurn } from "../fixtures/fake-claude.ts";
+import { eventually } from "../fixtures/pi-host.ts";
 
 const OVERFLOW = "Prompt is too long: 250000 tokens > 200000 maximum";
 const ATTEMPT = "Request that needs recovery.";

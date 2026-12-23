@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import type { ClaudeIO } from "../../src/io.js";
-import { readLoginIdentity } from "../../src/login.js";
-import { NOT_LOGGED_IN, authStatusFailed, unsupportedRoute } from "../../src/messages.js";
-import { EXECUTABLE } from "../fixtures/fake-claude.js";
+import type { ClaudeIO } from "../../src/io.ts";
+import { readLoginIdentity } from "../../src/login.ts";
+import { NOT_LOGGED_IN, authStatusFailed, unsupportedRoute } from "../../src/messages.ts";
+import { EXECUTABLE } from "../fixtures/fake-claude.ts";
 
 const SUBSCRIPTION = {
     loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty",

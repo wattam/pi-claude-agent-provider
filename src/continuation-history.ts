@@ -3,10 +3,10 @@ import {
     buildSessionProjection, convertToLlm, type CompactionEntry, type ContextEditEntry, type ExtensionContext, type SessionEntry,
     type SessionProjection,
 } from "@earendil-works/pi-coding-agent";
-import { PROVIDER_ID } from "./constants.js";
-import { HANDOFF, HISTORY_CHANGED } from "./messages.js";
-import type { ContinuationRecord } from "./record.js";
-import { conversationMessages, matchContinuation, matchesCheckpoint, type ConversationMessage } from "./transcript.js";
+import { PROVIDER_ID } from "./constants.ts";
+import { HANDOFF, HISTORY_CHANGED } from "./messages.ts";
+import type { ContinuationRecord } from "./record.ts";
+import { conversationMessages, matchContinuation, matchesCheckpoint, type ConversationMessage } from "./transcript.ts";
 
 type Manager = ExtensionContext["sessionManager"];
 type HistoryState = { record: ContinuationRecord; entryId: string };

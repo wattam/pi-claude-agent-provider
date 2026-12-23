@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
 import {
     ACCOUNT_CHANGED, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_STATE, NO_NEW_INPUT, TRANSCRIPT_LOST,
     TRANSCRIPT_MISSING,
-} from "../../src/messages.js";
-import { startCompactionPi, userText } from "../fixtures/compaction-pi.js";
-import { ACCOUNT_A, ACCOUNT_B } from "../fixtures/fake-claude.js";
-import { Chat, CWD, eventually, PiHost, startPi, textOf, toolCallsOf } from "../fixtures/pi-host.js";
+} from "../../src/messages.ts";
+import { startCompactionPi, userText } from "../fixtures/compaction-pi.ts";
+import { ACCOUNT_A, ACCOUNT_B } from "../fixtures/fake-claude.ts";
+import { Chat, CWD, eventually, PiHost, startPi, textOf, toolCallsOf } from "../fixtures/pi-host.ts";
 
 const texts = (content: unknown): string[] =>
     (content as { type: string; text?: string }[])

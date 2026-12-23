@@ -3,10 +3,10 @@ import type {
     SDKResultMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { ToolCallArgumentsStream, type Api, type Model, type Tool, type ToolCall } from "@earendil-works/pi-ai";
-import { AUTH_EXPIRED, billingError, incomplete, quotaExceeded, serverError } from "./messages.js";
-import type { PiStreamWriter } from "./stream-writer.js";
-import { piToolName } from "./tools/names.js";
-import { UsageTracker } from "./usage.js";
+import { AUTH_EXPIRED, billingError, incomplete, quotaExceeded, serverError } from "./messages.ts";
+import type { PiStreamWriter } from "./stream-writer.ts";
+import { piToolName } from "./tools/names.ts";
+import { UsageTracker } from "./usage.ts";
 
 type OpenBlock =
     | { kind: "text"; index: number }
@@ -25,6 +25,10 @@ const PI_LOGIN_HINT = "Run `claude auth login` in a terminal";
  * Subagent messages (non-null `parent_tool_use_id`) never change the Pi output.
  */
 export class ClaudeStreamConverter {
+    private readonly writer: PiStreamWriter;
+    private readonly tools: readonly Tool[];
+    private readonly model: Model<Api>;
+    private readonly options: { acceptAssistantBlocks?: boolean };
     private readonly usage = new UsageTracker();
     private readonly streamed = new Set<string>();
     private readonly blocks = new Map<number, OpenBlock>();
@@ -35,11 +39,16 @@ export class ClaudeStreamConverter {
     private assistantUuid: string | undefined;
 
     constructor(
-        private readonly writer: PiStreamWriter,
-        private readonly tools: readonly Tool[],
-        private readonly model: Model<Api>,
-        private readonly options: { acceptAssistantBlocks?: boolean } = {},
-    ) {}
+        writer: PiStreamWriter,
+        tools: readonly Tool[],
+        model: Model<Api>,
+        options: { acceptAssistantBlocks?: boolean } = {},
+    ) {
+        this.writer = writer;
+        this.tools = tools;
+        this.model = model;
+        this.options = options;
+    }
 
     /** Pi tool_use ids of the last top-level API message. */
     get piToolCallIds(): string[] {

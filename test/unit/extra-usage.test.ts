@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ExtraUsageGuard, ExtraUsageTracker, SubscriptionResetTracker } from "../../src/extra-usage.js";
+import { ExtraUsageGuard, ExtraUsageTracker, SubscriptionResetTracker } from "../../src/extra-usage.ts";
 
 const ACCOUNT_A = "a".repeat(64);
 const ACCOUNT_B = "b".repeat(64);

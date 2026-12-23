@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STATE_ENTRY_TYPE } from "../../src/constants.js";
-import { ACCOUNT_CHANGED, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD, INVALID_STATE, TRANSCRIPT_LOST, TRANSCRIPT_MISSING } from "../../src/messages.js";
-import type { ContinuationRecord } from "../../src/record.js";
-import { startCompactionPi, summarize } from "../fixtures/compaction-pi.js";
-import { ACCOUNT_B, type FakeClaude } from "../fixtures/fake-claude.js";
+import { STATE_ENTRY_TYPE } from "../../src/constants.ts";
+import { ACCOUNT_CHANGED, FORKED, HANDOFF, HISTORY_CHANGED, INVALID_PAYLOAD, INVALID_STATE, TRANSCRIPT_LOST, TRANSCRIPT_MISSING } from "../../src/messages.ts";
+import type { ContinuationRecord } from "../../src/record.ts";
+import { startCompactionPi, summarize } from "../fixtures/compaction-pi.ts";
+import { ACCOUNT_B, type FakeClaude } from "../fixtures/fake-claude.ts";
 
 const NEXT = "Proceed with the recorded deployment.";
 

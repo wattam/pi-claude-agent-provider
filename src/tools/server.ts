@@ -4,10 +4,10 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
     CallToolRequestSchema, ListToolsRequestSchema, type Tool as McpTool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { deadline, deferred, type Deferred } from "../async.js";
-import { INTERRUPT_TIMEOUT_MS, TOOL_PREFIX, TOOL_SERVER_NAME } from "../constants.js";
-import { piToolName, shortName } from "./names.js";
-import type { PendingTools } from "./pending.js";
+import { deadline, deferred, type Deferred } from "../async.ts";
+import { INTERRUPT_TIMEOUT_MS, TOOL_PREFIX, TOOL_SERVER_NAME } from "../constants.ts";
+import { piToolName, shortName } from "./names.ts";
+import type { PendingTools } from "./pending.ts";
 
 export interface ToolServer {
     readonly config: McpSdkServerConfigWithInstance;

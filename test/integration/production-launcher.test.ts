@@ -3,15 +3,15 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { realIO } from "../../src/io.js";
-import { FakeClaude } from "../fixtures/fake-claude.js";
-import { startPi, textOf } from "../fixtures/pi-host.js";
+import { realIO } from "../../src/io.ts";
+import { FakeClaude } from "../fixtures/fake-claude.ts";
+import { startPi, textOf } from "../fixtures/pi-host.ts";
 
 test("first message and continuation work through the production process launcher", { timeout: 10_000 }, async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "claude-agent-launcher-"));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const executable = join(dir, "claude");
-    const fixture = new URL("../fixtures/stdio-claude.js", import.meta.url);
+    const fixture = new URL("../fixtures/stdio-claude.ts", import.meta.url);
     await writeFile(executable, `#!/usr/bin/env node\nimport(${JSON.stringify(fixture.href)});\n`, { mode: 0o755 });
 
     const fake = new FakeClaude();

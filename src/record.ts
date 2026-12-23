@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { STATE_ENTRY_TYPE } from "./constants.js";
-import { isObject } from "./values.js";
+import { STATE_ENTRY_TYPE } from "./constants.ts";
+import { isObject } from "./values.ts";
 
 export interface Checkpoint {
     count: number;

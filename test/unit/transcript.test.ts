@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantMessage, Message, ToolResultMessage, UserMessage, Usage } from "@earendil-works/pi-ai";
-import { unsupportedImage } from "../../src/messages.js";
-import type { ContinuationRecord } from "../../src/record.js";
+import { unsupportedImage } from "../../src/messages.ts";
+import type { ContinuationRecord } from "../../src/record.ts";
 import {
     claudeSystemPrompt, continuesCheckpoint, conversationMessages, matchesCheckpoint, messageKey, prefixHash, renderInput, renderPlain, sameConversation,
     type ConversationMessage,
-} from "../../src/transcript.js";
+} from "../../src/transcript.ts";
 
 const ZERO: Usage = {
     input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,

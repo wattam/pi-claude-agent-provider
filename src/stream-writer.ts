@@ -7,15 +7,17 @@ import type {
  * ends with exactly one terminal event; every call after the first terminal call is a no-op.
  */
 export class PiStreamWriter {
+    private readonly stream: AssistantMessageEventStream;
     readonly output: AssistantMessage;
     private started = false;
     private ended = false;
 
     constructor(
         model: Model<Api>,
-        private readonly stream: AssistantMessageEventStream,
+        stream: AssistantMessageEventStream,
         providerThinkingLevel: string | undefined,
     ) {
+        this.stream = stream;
         this.output = {
             role: "assistant",
             content: [],

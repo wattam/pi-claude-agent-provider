@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.js";
-import { BRIDGE_FAILED, TOOLS_NOT_REFRESHED } from "../../src/messages.js";
-import type { FakeTurn } from "../fixtures/fake-claude.js";
+import { INTERRUPT_TIMEOUT_MS } from "../../src/constants.ts";
+import { BRIDGE_FAILED, TOOLS_NOT_REFRESHED } from "../../src/messages.ts";
+import type { FakeTurn } from "../fixtures/fake-claude.ts";
 import {
     BASH_TOOL, READ_TOOL, captureTimers, eventually, startPi, terminalEvents, textOf, toolCallsOf,
-} from "../fixtures/pi-host.js";
+} from "../fixtures/pi-host.ts";
 
 const textResult = (result: CallToolResult): string =>
     result.content.map(block => block.type === "text" ? block.text : "").join("");

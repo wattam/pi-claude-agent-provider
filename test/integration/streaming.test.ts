@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isContextOverflow, type Usage } from "@earendil-works/pi-ai";
-import { toPiModel } from "../../src/catalog.js";
-import { AUTH_EXPIRED, quotaExceeded } from "../../src/messages.js";
-import { OPUS, startPi, terminalEvents, textOf, toolCallsOf } from "../fixtures/pi-host.js";
+import { toPiModel } from "../../src/catalog.ts";
+import { AUTH_EXPIRED, quotaExceeded } from "../../src/messages.ts";
+import { OPUS, startPi, terminalEvents, textOf, toolCallsOf } from "../fixtures/pi-host.ts";
 
 const UNICODE = "Grüße 👋🏽 世界 — ok";
 const counts = (usage: Usage): number[] =>
