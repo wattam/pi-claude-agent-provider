@@ -91,6 +91,17 @@ export function prefixHash(messages: readonly ConversationMessage[], count: numb
     return hash;
 }
 
+/** The checkpoint after `messages` follow `base`. Extending a chained digest avoids hashing the prefix again. */
+export function extendCheckpoint(base: Required<Checkpoint>, messages: readonly ConversationMessage[]): Required<Checkpoint> {
+    let { hash, contentHash } = base;
+    for (const message of messages) {
+        const identity = messageKey(message);
+        hash = sha256(`${hash}\n${identity}`);
+        contentHash = sha256(`${contentHash}\n${contentKey(message, identity)}`);
+    }
+    return { count: base.count + messages.length, hash, contentHash };
+}
+
 export function matchesCheckpoint(messages: readonly ConversationMessage[], checkpoint: Checkpoint): boolean {
     if (messages.length < checkpoint.count) return false;
     return checkpoint.contentHash !== undefined
@@ -147,8 +158,7 @@ function visibleReply(message: AssistantMessage): unknown[] {
     });
 }
 
-function contentKey(message: ConversationMessage): string {
-    const identity = messageKey(message);
+function contentKey(message: ConversationMessage, identity = messageKey(message)): string {
     if (message.role === "assistant") return canonical([identity, message.stopReason, visibleReply(message)]);
     if (message.role === "toolResult") return canonical([identity, message.toolName]);
     return identity;

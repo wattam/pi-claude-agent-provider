@@ -30,6 +30,9 @@ export interface ClaudeSession {
         signal?: AbortSignal,
     ): Promise<SDKResultMessage | "tools">;
     interrupt(): Promise<void>;
+    /** Ends the input and waits for the process to exit, without a time limit. */
+    end(): Promise<void>;
+    /** Like `end`, but kills a process that does not exit in time. */
     stop(options?: { discardQueued?: boolean }): Promise<void>;
     setModel(model: string): Promise<void>;
     setEffort(effort: EffortLevel | undefined): Promise<void>;
@@ -69,8 +72,8 @@ export async function startClaudeSession(
     let initialized = false;
     let ended = false;
     let failure: unknown;
+    let ending: Promise<void> | undefined;
     let stopping: Promise<void> | undefined;
-    let retiring: Promise<void> | undefined;
     // Additional input can survive the current result. Keep this conservative until the process exits.
     let mayHaveQueuedInput = false;
     let discardingQueued = false;
@@ -177,6 +180,10 @@ export async function startClaudeSession(
         }
     }
 
+    function end(): Promise<void> {
+        return ending ??= shutdown();
+    }
+
     return {
         id: sessionId,
         query: session,
@@ -191,13 +198,13 @@ export async function startClaudeSession(
             return !!turn && !turn.finished;
         },
         begin(content, uuid) {
-            if (ended || stopping) throw endedError();
+            if (ended || ending) throw endedError();
             if (turn && !turn.finished) throw new Error("Claude Code is still finishing the previous turn");
             turn = { drained: deferred<void>(), messages: [], finished: false };
             enqueue(content, uuid);
         },
         addUser(content, uuid) {
-            if (ended || stopping) throw endedError();
+            if (ended || ending) throw endedError();
             mayHaveQueuedInput = true;
             enqueue(content, uuid, "next");
         },
@@ -234,6 +241,7 @@ export async function startClaudeSession(
             }
         },
         interrupt,
+        end,
         stop({ discardQueued } = {}) {
             if (discardQueued && mayHaveQueuedInput && !ended && !discardingQueued) {
                 // Neither interrupt nor stdin EOF prevents the CLI from starting queued input. Kill it first.
@@ -241,10 +249,9 @@ export async function startClaudeSession(
                 discardingQueued = true;
                 killAndClose();
             }
-            stopping ??= shutdown();
-            // A retired child must not keep replay or settlement waiting after stdin EOF.
-            if (discardQueued) retiring ??= deadline(stopping, 2 * INTERRUPT_TIMEOUT_MS, killAndClose);
-            return retiring ?? stopping;
+            // A child that ignores stdin EOF must not keep Pi's exit, replay or the request queue waiting.
+            stopping ??= deadline(end(), 2 * INTERRUPT_TIMEOUT_MS, killAndClose);
+            return stopping;
         },
         setModel: model => session.setModel(model),
         setEffort: effort => session.applyFlagSettings({ effortLevel: effort ?? null }),

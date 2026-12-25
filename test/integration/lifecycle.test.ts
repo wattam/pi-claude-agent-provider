@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { normalizeContext } from "@earendil-works/pi-ai";
-import { IDLE_STOP_MS } from "../../src/constants.ts";
+import { IDLE_STOP_MS, INTERRUPT_TIMEOUT_MS } from "../../src/constants.ts";
 import { STANDALONE_MESSAGE } from "../fixtures/compaction-pi.ts";
 import { FakeClaude } from "../fixtures/fake-claude.ts";
 import {
@@ -180,6 +180,20 @@ test("shutdown of a parked tool turn completes when Claude rejects the interrupt
     await host.shutdown();
     await eventually(() => fake.running.length === 0);
     await host.shutdown();
+});
+
+test("shutdown kills a Claude Code process that ignores the end of its input", { timeout: 15_000 }, async (t) => {
+    const { fake, host, chat } = await startPi(t);
+    await chat.ask("hello");
+    const [child] = fake.processes;
+    const timer = captureTimers(t, 2 * INTERRUPT_TIMEOUT_MS);
+    fake.onStdinEnd = () => {};
+    const teardown = host.shutdown();
+    await eventually(() => timer.active().length === 1 && child.stdin.readableEnded);
+    assert.equal(child.exited, false);
+    timer.fire();
+    await teardown;
+    assert.equal(child.killed, true);
 });
 
 test("reload replaces the runtime and keeps exactly one terminal event per request", async (t) => {

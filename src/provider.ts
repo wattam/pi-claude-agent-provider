@@ -147,10 +147,9 @@ export function createClaudeAgentProvider(deps: ProviderDeps): Provider<typeof A
             apiKey: {
                 name: "Claude Code login (claude auth login)",
                 check: async () => ({ type: "api_key", source: AUTH_SOURCE }),
-                resolve: async ({ signal }) => {
-                    const scope = deps.getActive()?.compaction;
-                    return scope && scope.signal === signal ? scope.issueAuth() : { auth: {}, source: AUTH_SOURCE };
-                },
+                // Pi combines the request's signal with its own here, so the signal cannot identify the summary. Only a
+                // request that also carries the scope's signal and passes the header hook can claim the receipt.
+                resolve: async () => deps.getActive()?.compaction?.issueAuth() ?? { auth: {}, source: AUTH_SOURCE },
             },
         },
         getModels: () => models,

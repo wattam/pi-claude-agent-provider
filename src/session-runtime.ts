@@ -25,13 +25,14 @@ import {
 import { checkOneShotTools, readOneShot } from "./one-shot.ts";
 import { baseOptions, oneShotOptions, sessionOptions } from "./query-options.ts";
 import { readRecord, type Checkpoint, type ContinuationRecord } from "./record.ts";
+import { loadSdk, loadToolServer } from "./sdk.ts";
 import { PiStreamWriter } from "./stream-writer.ts";
 import { piToolName } from "./tools/names.ts";
 import { createPendingTools, type PendingTools } from "./tools/pending.ts";
 import { toCallToolResult } from "./tools/results.ts";
-import { createToolHooks, createToolServer, type ToolServer } from "./tools/server.ts";
+import type { ToolServer } from "./tools/server.ts";
 import {
-    continuesCheckpoint, editedReplayBoundary, matchContinuation, matchesCheckpoint, prefixHash, renderInput, renderPlain, sameConversation,
+    continuesCheckpoint, editedReplayBoundary, extendCheckpoint, matchContinuation, matchesCheckpoint, renderInput, renderPlain, sameConversation,
     type ContentBlock, type ContinuationPlan, type ConversationMessage,
 } from "./transcript.ts";
 import { errorMessage, isObject } from "./values.ts";
@@ -122,8 +123,8 @@ interface PreparedTurn {
 
 const EMPTY: Checkpoint = { count: 0, hash: "" };
 
-function checkpoint(messages: readonly ConversationMessage[]): Checkpoint {
-    return { count: messages.length, hash: prefixHash(messages, messages.length), contentHash: prefixHash(messages, messages.length, true) };
+function checkpoint(messages: readonly ConversationMessage[]): Required<Checkpoint> {
+    return extendCheckpoint({ count: 0, hash: "", contentHash: "" }, messages);
 }
 
 function editedPlan(record: ContinuationRecord, conversation: readonly ConversationMessage[], projected: readonly ConversationMessage[]): ContinuationPlan {
@@ -446,7 +447,7 @@ export class SessionRuntime {
         }, launcher);
         let stopping: Promise<void> | undefined;
         let cleanupError: unknown;
-        const stop = () => stopping ??= deadline(session.stop(), 2 * INTERRUPT_TIMEOUT_MS, () => {
+        const stop = () => stopping ??= deadline(session.end(), 2 * INTERRUPT_TIMEOUT_MS, () => {
             try {
                 launcher.kill();
             } finally {
@@ -501,7 +502,9 @@ export class SessionRuntime {
     /** Steps before any input reaches Claude: login, extra-usage block, continuation plan, process, controls. */
     private async prepare(request: TurnRequest): Promise<PreparedTurn> {
         const requestLeafId = this.deps.sessionManager.getLeafId();
-        const login = await this.readRequestLogin(request.signal);
+        const pendingLogin = this.readRequestLogin(request.signal);
+        loadToolServer().catch(() => undefined);
+        const login = await pendingLogin;
         const { identity } = login;
         if (this.live && this.live.accountKey !== identity.accountKey) await this.stopLive();
         this.requireUnblocked(identity.accountKey);
@@ -533,8 +536,10 @@ export class SessionRuntime {
         const executable = io.which();
         if (!executable) throw new Error(NOT_INSTALLED);
         const env = childEnv(io.env(), this.deps.getPromptCacheTtl());
-        const identity = await readLoginIdentity(io, executable, env, signal);
-        return { executable, env, identity };
+        const identity = readLoginIdentity(io, executable, env, signal);
+        // Import while the login check's child process runs. Starting the session reports a failed import.
+        loadSdk().catch(() => undefined);
+        return { executable, env, identity: await identity };
     }
 
     private async requireLoginUnchanged(login: RequestLogin, accountKey: string, signal?: AbortSignal): Promise<void> {
@@ -668,6 +673,7 @@ export class SessionRuntime {
         // Draining a replaced process can reveal extra usage after prepare's initial account check.
         this.requireUnblocked(identity.accountKey);
         if (this.live) return this.live;
+        const { createToolHooks, createToolServer } = await loadToolServer();
         const start = this.startPoint(plan, request.conversation);
         const claudeSessionId = "resume" in start ? start.resume : start.sessionId;
         if (plan.record && (replay || "resume" in start)) await this.requireSourceTranscript(plan.record, request.signal);
@@ -817,7 +823,7 @@ export class SessionRuntime {
                 await this.drainTurn(live);
             } else if (outcome === "tools") {
                 const reply = { ...writer.output, stopReason: "toolUse" } as const;
-                write(checkpoint([...conversation, reply]), false, plan.good, reply);
+                write(extendCheckpoint(seenAfterInput, [reply]), false, plan.good, reply);
                 writer.done(reply.stopReason);
                 live.waiting = converter.piToolCallIds;
             } else {
@@ -828,7 +834,7 @@ export class SessionRuntime {
                     await this.stopLive();
                 } else {
                     const reply = { ...writer.output, stopReason: outcome.stop_reason === "max_tokens" ? "length" : "stop" } as const;
-                    const seen = checkpoint([...conversation, reply]);
+                    const seen = extendCheckpoint(seenAfterInput, [reply]);
                     const messageId = converter.lastAssistantUuid;
                     write(seen, false, messageId ? { ...seen, claudeMessageId: messageId } : seen, reply);
                     writer.done(reply.stopReason);
