@@ -5,7 +5,7 @@ Registers the Pi provider `claude-agent` (display name `Claude Agent`, API id `c
 ## Requirements
 
 - Linux. The provider does not register on other operating systems. macOS support is unverified.
-- Claude Code (`claude`) 2.1.345 or later on `PATH`. The provider needs that release to refresh Pi's tool list on a live Claude Code process and to block a Pi tool call whose `PreToolUse` hook callback failed. Validated with Pi 1.10.0, Claude Code 2.1.354, and Agent SDK 0.3.354 using automated tests and a live print-mode prompt that called Pi's `read` tool.
+- Claude Code (`claude`) 2.1.345 or later on `PATH`. The provider needs that release to refresh Pi's tool list on a live Claude Code process and to block a Pi tool call whose `PreToolUse` hook callback failed. Validated with Pi 1.12.0, Claude Code 2.1.358, and Agent SDK 0.3.358 using automated tests and a live print-mode prompt that called Pi's `read` tool.
 - Claude Code logged in with the Claude subscription login: `claude auth login`.
 - Node.js 22.19.0 or later.
 
